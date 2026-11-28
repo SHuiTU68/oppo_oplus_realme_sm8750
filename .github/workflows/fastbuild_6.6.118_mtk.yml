@@ -661,7 +661,17 @@ jobs:
           cd common
           wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/cve-2026-43499-rtmutex-6.6.patch
           patch -p1 -F 3 < cve-2026-43499-rtmutex-6.6.patch
-          
+
+      - name: 添加 RCU Lazy 配置项
+        run: |
+          cd kernel_workspace
+          # GKI 已内置 RCU_LAZY，但默认被 RCU_LAZY_DEFAULT_OFF 关闭；这里改为默认启用
+          # RCU_LAZY 需要 rcu_nocbs=all，用 NOCB DEFAULT_ALL 让所有 CPU 默认 offload，无需改 cmdline
+          echo "CONFIG_RCU_LAZY=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "# CONFIG_RCU_LAZY_DEFAULT_OFF is not set" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_RCU_NOCB_CPU=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_RCU_NOCB_CPU_DEFAULT_ALL=y" >> ./common/arch/arm64/configs/gki_defconfig
+
       - name: 启用网络功能增强优化配置
         if: inputs.better_net
         run: |
