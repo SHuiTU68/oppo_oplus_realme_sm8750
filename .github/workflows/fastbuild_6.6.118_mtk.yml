@@ -1070,6 +1070,8 @@ jobs:
         if: always()
         run: |
           cd kernel_workspace/common
+          # upload-artifact 默认跳过隐藏文件，把 .config 复制成可见名
+          cp -f out/.config out/abi_kernel.config 2>/dev/null || true
           if [ ! -f out/vmlinux.symvers ]; then
             echo "::warning::缺少 out/vmlinux.symvers，跳过 ABI 检查"
             exit 0
@@ -1084,7 +1086,7 @@ jobs:
           name: vmlinux-symvers
           path: |
             ${{ github.workspace }}/kernel_workspace/common/out/vmlinux.symvers
-            ${{ github.workspace }}/kernel_workspace/common/out/.config
+            ${{ github.workspace }}/kernel_workspace/common/out/abi_kernel.config
           if-no-files-found: ignore
 
       - name: 上传 ZIP 工件
