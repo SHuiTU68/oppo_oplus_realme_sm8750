@@ -12,13 +12,14 @@ on:
   workflow_dispatch:
     inputs:
       kernel_source:
-        description: '内核源码分支(标准分支/含 memcomp 内存压缩移植的 memcomp-port 分支)'
+        description: '内核源码分支(标准分支/含 memcomp 内存压缩移植的 memcomp-port 分支/LTS 基线分支)'
         required: true
         type: choice
         default: 'oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra'
         options:
           - 'oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra'
           - 'memcomp-port'
+          - 'oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra-6.6-LTS'
       memcomp_disable:
         description: '仅排查用：选择 memcomp-port 时关闭 memcomp 并恢复 ZRAM(正常使用请保持 false)'
         required: true
@@ -180,6 +181,8 @@ jobs:
           echo "当前内核源码分支：$KERNEL_BRANCH"
           if [[ "$KERNEL_BRANCH" == "memcomp-port" ]]; then
             KERNEL_DIR="android_kernel_oneplus_mt6991-memcomp-port"
+          elif [[ "$KERNEL_BRANCH" == *"-6.6-LTS" ]]; then
+            KERNEL_DIR="android_kernel_oneplus_mt6991-$(echo "$KERNEL_BRANCH" | tr '/' '-')"
           else
             KERNEL_DIR="android_kernel_oneplus_mt6991-oneplus-mt6991_b_16.0.0_oneplus_ace5_ultra"
           fi
