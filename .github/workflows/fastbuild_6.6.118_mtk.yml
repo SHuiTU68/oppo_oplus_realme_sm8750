@@ -6,6 +6,7 @@ env:
   KERNEL_VERSION: '6.6'
   SUB_VERSION: '118_mtk'
   KERNEL_NAME: 'android15-8-g29d86c5fc9dd-abogki428889875-4k'
+  STOCK_VERMAGIC_RELEASE: '6.6.118-android15-8-o-g958f1e2e0ae5-4k'
   CCACHE_KEY: ccache-ecsv4-mtk_6.6.118
 
 on:
@@ -20,6 +21,7 @@ on:
           - 'oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra'
           - 'memcomp-port'
           - 'oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra-6.6-LTS'
+          - 'lts-6.6.156-abi'
       memcomp_disable:
         description: '仅排查用：选择 memcomp-port 时关闭 memcomp 并恢复 ZRAM(正常使用请保持 false)'
         required: true
@@ -179,13 +181,7 @@ jobs:
           echo "正在克隆源码仓库..."
           KERNEL_BRANCH="${{ github.event.inputs.kernel_source }}"
           echo "当前内核源码分支：$KERNEL_BRANCH"
-          if [[ "$KERNEL_BRANCH" == "memcomp-port" ]]; then
-            KERNEL_DIR="android_kernel_oneplus_mt6991-memcomp-port"
-          elif [[ "$KERNEL_BRANCH" == *"-6.6-LTS" ]]; then
-            KERNEL_DIR="android_kernel_oneplus_mt6991-$(echo "$KERNEL_BRANCH" | tr '/' '-')"
-          else
-            KERNEL_DIR="android_kernel_oneplus_mt6991-oneplus-mt6991_b_16.0.0_oneplus_ace5_ultra"
-          fi
+          KERNEL_DIR="android_kernel_oneplus_mt6991-$(echo "$KERNEL_BRANCH" | tr '/' '-')"
           aria2c -s16 -x16 -k1M "https://github.com/SHuiTU68/android_kernel_oneplus_mt6991/archive/refs/heads/${KERNEL_BRANCH}.zip" -o common.zip &&
           unzip -q common.zip &&
           mv "$KERNEL_DIR" common &&
@@ -1069,6 +1065,25 @@ jobs:
           name: ccache-debug-log
           path: ${{ github.workspace }}/kernel_workspace/ccache.log
           archive: true
+
+      - name: ABI 兼容性闸门（不阻断，仅报告）
+        if: always()
+        run: |
+          cd kernel_workspace/common
+          if [ ! -f out/vmlinux.symvers ]; then
+            echo "::warning::缺少 out/vmlinux.symvers，跳过 ABI 检查"
+            exit 0
+          fi
+          bash "$GITHUB_WORKSPACE/lib/abi-gate.sh" out "$GITHUB_WORKSPACE/vendor_abi.tsv" \
+               "${{ env.STOCK_VERMAGIC_RELEASE }}" || true
+
+      - name: 上传 vmlinux.symvers（供本地复现 ABI 检查）
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: vmlinux-symvers
+          path: ${{ github.workspace }}/kernel_workspace/common/out/vmlinux.symvers
+          if-no-files-found: ignore
 
       - name: 上传 ZIP 工件
         uses: actions/upload-artifact@v7
