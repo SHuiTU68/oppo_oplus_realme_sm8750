@@ -661,9 +661,11 @@ jobs:
             echo "CONFIG_HEADERS_INSTALL=n" >> ./common/arch/arm64/configs/gki_defconfig
           fi
           # 应用 CVE_2026_43499 修复补丁
+          # 注意：LTS 基线分支(6.6.156)已包含该修复，重复应用会被 patch 判定为已应用并跳过，
+          # 这里不应因此中断构建。
           cd common
           wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/cve-2026-43499-rtmutex-6.6.patch
-          patch -p1 -F 3 < cve-2026-43499-rtmutex-6.6.patch
+          patch -p1 -F 3 --forward < cve-2026-43499-rtmutex-6.6.patch || true
 
       - name: 添加 RCU Lazy 配置项
         run: |
