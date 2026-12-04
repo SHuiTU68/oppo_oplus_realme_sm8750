@@ -19,15 +19,9 @@ on:
         default: 'oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra'
         options:
           - 'oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra'
+          - 'oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra-6.6-LTS'
           - 'memcomp-port'
           - 'memcomp-6.6-v2'
-          - 'oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra-6.6-LTS'
-          - 'lts-6.6.156-abi'
-          - 'lts-gki-6.6.156'
-          - 'lts-gki-6.6.156-v2'
-          - 'lts-gki-6.6.156-v3'
-          - 'lts-gki-6.6.156-v4'
-          - 'lts-gki-6.6.156-v5'
           - 'lts-gki-6.6.156-v6'
           - 'lts-gki-6.6.156-v7'
       memcomp_disable:
