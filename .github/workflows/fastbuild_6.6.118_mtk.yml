@@ -25,6 +25,7 @@ on:
           - 'lts-gki-6.6.156-v6'
           - 'lts-gki-6.6.156-v7'
           - 'lts-gki-6.6.156-v8'
+          - 'lts-gki-6.6.163'
       memcomp_disable:
         description: '仅排查用：选择 memcomp-port 时关闭 memcomp 并恢复 ZRAM(正常使用请保持 false)'
         required: true
