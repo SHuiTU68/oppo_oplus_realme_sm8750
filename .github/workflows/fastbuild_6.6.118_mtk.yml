@@ -20,6 +20,7 @@ on:
         options:
           - 'oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra'
           - 'memcomp-port'
+          - 'memcomp-6.6-v2'
           - 'oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra-6.6-LTS'
           - 'lts-6.6.156-abi'
           - 'lts-gki-6.6.156'
@@ -811,7 +812,7 @@ jobs:
           echo "CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y" >> ./common/arch/arm64/configs/gki_defconfig
 
       - name: 应用 memcomp 配置
-        if: inputs.kernel_source == 'memcomp-port'
+        if: contains(inputs.kernel_source, 'memcomp')
         run: |
           cd kernel_workspace
           if [[ "${{ github.event.inputs.memcomp_disable }}" == "true" ]]; then
