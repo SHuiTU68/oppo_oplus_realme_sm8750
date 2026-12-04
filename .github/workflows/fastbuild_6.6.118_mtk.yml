@@ -40,6 +40,15 @@ on:
           - 'none'
           - 'thinlto'
           - 'fdo'
+      zram_comp:
+        description: 'zram 默认压缩算法(原厂是 lzo-rle；zstd 压缩率高但换入换出更慢，日常切后台会卡)'
+        required: true
+        type: choice
+        default: 'lzo-rle'
+        options:
+          - 'lzo-rle'
+          - 'zstd'
+          - 'lz4'
       ksu_type:
         description: 'KernelSU分支(BakaSU/SukiSU Ultra/KernelSU Next/KSU(原版)/FinaSU/midori/无内置KSU,默认BakaSU)'
         required: true
@@ -865,6 +874,31 @@ jobs:
           fi
           sed -i 's/${scm_version}//' ./common/scripts/setlocalversion
           echo "CONFIG_LOCALVERSION_AUTO=n" >> ./common/arch/arm64/configs/gki_defconfig
+
+      - name: 设置 zram 默认压缩算法
+        run: |
+          cd kernel_workspace
+          DEF=./common/arch/arm64/configs/gki_defconfig
+          ZC="${{ inputs.zram_comp }}"
+          echo "zram 默认压缩算法: $ZC"
+          # The vendor gki_defconfig asks for zstd, but the shipping stock kernel
+          # runs zram with lzo-rle. zstd compresses better and still fills swap
+          # completely, while every re-fault has to decompress at a much higher
+          # cost - that is what shows up as background-switch stutter.
+          sed -i 's/^CONFIG_ZRAM_DEF_COMP_ZSTD=y$/# CONFIG_ZRAM_DEF_COMP_ZSTD is not set/' "$DEF" || true
+          case "$ZC" in
+            lzo-rle)
+              echo "CONFIG_ZRAM_DEF_COMP_LZORLE=y" >> "$DEF"
+              ;;
+            lz4)
+              echo "# CONFIG_ZRAM_DEF_COMP_ZSTD is not set" >> "$DEF"
+              echo "CONFIG_ZRAM_DEF_COMP_LZ4=y" >> "$DEF"
+              ;;
+            *)
+              echo "CONFIG_ZRAM_DEF_COMP_ZSTD=y" >> "$DEF"
+              ;;
+          esac
+          grep -E "^CONFIG_ZRAM_DEF_COMP" "$DEF" | tail -3
 
       - name: 应用 ThinLTO / AutoFDO 编译优化
         if: inputs.lto_fdo != 'none'
