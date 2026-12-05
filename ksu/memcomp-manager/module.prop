@@ -1,6 +1,6 @@
 id=memcomp_manager
 name=Memcomp Manager
-version=v1.6
-versionCode=7
+version=v1.7
+versionCode=8
 author=SHuiTU68
 description=Memcomp 运行时管理：压缩算法热切换、压缩池上限、状态与压缩比监控、MGLRU 保活、sysctl 固化；OSense profile 由 NoMount 元模块注入，本模块不再 bind mount。需要 lts-6.6.156-memcomp 内核（池上限需 688cb5aa 及之后）。

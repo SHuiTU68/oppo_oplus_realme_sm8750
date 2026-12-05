@@ -11,6 +11,17 @@
 - **MGLRU 保活**：若 `/sys/kernel/mm/lru_gen/enabled` 的 CORE 位被厂商脚本关闭，写回 `y`；开机与监控循环各检查一次。
 - **sysctl 固化**：按 `/data/adb/memcomp/sysctl.conf` 写入并周期性纠偏，防止 OSense/厂商脚本改写；开机后前 2 分钟每 10 秒纠偏一次，之后按 `interval`。
 
+## WebUI
+
+WebUI 采用 Material 3 + 底部导航的 NoMount 风格：
+
+- **主页**：运行状态、压缩算法、原始/压缩、压缩比、池占用/上限、机型/系统/内核/模块版本；
+- **压缩**：zstd/lz4 热切换、`limit_mb` 输入与保存、swappiness/watermark/page-cluster/MGLRU 只读展示；
+- **日志**：`/data/adb/memcomp/memcomp.log` 最近 160 行；
+- **设置**：跟随系统/浅色/深色主题、模块版本、OSense 注入状态。
+
+实现为纯静态 `webroot/index.html + style.css + app.js`，通过 KernelSU/APatch 的 `ksu.exec` 读取 sysfs/procfs；不依赖外部 CDN，离线可用。
+
 ## 配置
 
 `/data/adb/memcomp/config`
