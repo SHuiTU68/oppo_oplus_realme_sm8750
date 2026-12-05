@@ -19,6 +19,15 @@ fi
 echo
 echo "=== 厂商干扰防护 ==="
 echo "MGLRU: $(cat "$MGLRU" 2>/dev/null || echo n/a)"
+PROFILE=/my_stock/etc/extension/sys_osense_memory_config.xml
+if [ -f "$MODDIR/system/my_stock/etc/extension/sys_osense_memory_config.xml" ]; then
+  echo "NoMount 用 OSense 副本: 已生成（system/my_stock）"
+else
+  echo "NoMount 用 OSense 副本: 未生成"
+fi
+if [ -r "$PROFILE" ]; then
+  echo "OSense true 开关: $(grep -c 'value="true"' "$PROFILE" 2>/dev/null) 个"
+fi
 for k in vm.swappiness vm.watermark_scale_factor vm.page-cluster; do
   p="/proc/sys/$(echo "$k" | tr '.' '/')"
   printf '  %-28s %s\n' "$k" "$(cat "$p" 2>/dev/null)"

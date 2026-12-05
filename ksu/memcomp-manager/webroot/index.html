@@ -1,14 +1,94 @@
-<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Memcomp Manager</title><link rel="stylesheet" href="style.css"></head>
-<body><h1>Memcomp Manager</h1>
-<div class="card"><div class="row"><span>压缩算法</span><b id="codec">-</b></div>
-<div class="row"><span>原始 / 压缩</span><b id="sz">-</b></div>
-<div class="row"><span>压缩比</span><b id="ratio">-</b></div>
-<div class="row"><span>池占用 / 上限</span><b id="pool">-</b></div></div>
-<div class="card"><button data-c="zstd">切到 zstd</button><button data-c="lz4">切到 lz4</button>
-<button id="refresh">刷新</button></div>
-<div class="card"><div class="row"><span>池上限 (MiB，0=不限)</span><b id="limit">-</b></div>
-<input id="limitin" type="number" min="0" step="64" placeholder="0">
-<button id="savelimit">保存上限</button></div>
-<pre id="log"></pre><script src="app.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Memcomp 内核附加模块</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="app">
+  <header class="top">
+    <div>
+      <h1>Memcomp</h1>
+      <p>内核附加模块</p>
+    </div>
+    <button id="refresh" class="icon" aria-label="刷新">↻</button>
+  </header>
+
+  <section class="hero">
+    <div class="ring" id="ring">
+      <div class="ring-in">
+        <b id="pct">--%</b>
+        <span>内存占用</span>
+      </div>
+    </div>
+    <div class="hero-stats">
+      <div class="stat"><span>可用内存</span><b id="avail">-</b></div>
+      <div class="stat"><span>内存 / PSI</span><b id="mpsi">-</b></div>
+      <div class="stat"><span>CPU PSI</span><b id="cpsi">-</b></div>
+    </div>
+  </section>
+
+  <section class="card reclaim">
+    <div class="card-title">
+      <i class="live"></i><b>主动回收</b><span class="chip" id="mstate">--</span>
+    </div>
+    <div class="mini-grid">
+      <div><span>已用</span><b id="used">-</b></div>
+      <div><span>总容量</span><b id="total">-</b></div>
+      <div><span>动作 / 有效</span><b id="actions">--</b></div>
+      <div><span>已释放</span><b id="released">-</b></div>
+      <div><span>扫描</span><b id="scans">--</b></div>
+      <div><span>运行</span><b id="runtime">--</b></div>
+    </div>
+  </section>
+
+  <div class="section-title">
+    <h2>Memcomp</h2>
+    <span class="chip accent" id="codec">--</span>
+  </div>
+
+  <div class="metric-grid">
+    <div class="card metric"><span>压缩前数据</span><b id="orig">-</b></div>
+    <div class="card metric"><span>压缩后数据</span><b id="comp">-</b></div>
+    <div class="card metric"><span>压缩池占用</span><b id="pool">-</b></div>
+    <div class="card metric"><span>压缩池效率</span><b id="eff">-</b></div>
+  </div>
+
+  <details class="card details">
+    <summary>回收与错误计数</summary>
+    <div class="detail-grid">
+      <div><span>池上限</span><b id="limit">-</b></div>
+      <div><span>MGLRU</span><b id="mglru">-</b></div>
+      <div><span>swappiness</span><b id="swappiness">-</b></div>
+      <div><span>watermark_scale</span><b id="wsf">-</b></div>
+      <div><span>page-cluster</span><b id="pc">-</b></div>
+      <div><span>OSense true 开关</span><b id="osense">-</b></div>
+    </div>
+    <pre id="log">（暂无日志）</pre>
+  </details>
+
+  <section class="card controls">
+    <div class="control-row">
+      <span>压缩算法</span>
+      <div class="btns">
+        <button data-c="zstd">zstd</button>
+        <button data-c="lz4">lz4</button>
+      </div>
+    </div>
+    <div class="control-row limit-row">
+      <span>池上限</span>
+      <div class="limit-edit">
+        <input id="limitin" type="number" min="0" step="64" inputmode="numeric" placeholder="0">
+        <span>MiB</span>
+        <button id="savelimit">保存</button>
+      </div>
+    </div>
+    <p class="hint" id="hint">0 = 不限；需要含 limit_mb 的内核。</p>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
