@@ -28,7 +28,5 @@ set_perm_recursive $MODPATH 0 0 0755 0644
 set_perm $MODPATH/post-fs-data.sh 0 0 0755
 set_perm $MODPATH/service.sh 0 0 0755
 set_perm $MODPATH/action.sh 0 0 0755
-set_perm $MODPATH/osense.sh 0 0 0644
-set_perm $MODPATH/osense.awk 0 0 0644
 set_perm /data/adb/memcomp/config 0 0 0600
 set_perm /data/adb/memcomp/sysctl.conf 0 0 0600

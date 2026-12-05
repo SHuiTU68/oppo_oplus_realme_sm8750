@@ -7,7 +7,6 @@ LOG=/data/adb/memcomp/memcomp.log
 MGLRU=/sys/kernel/mm/lru_gen/enabled
 
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
-. "$MODDIR/osense.sh"
 
 [ -d "$SYS" ] || exit 0
 
@@ -92,7 +91,6 @@ rotate_log() {
 log "service: model=$(getprop ro.product.model 2>/dev/null) mglru=$(cat "$MGLRU" 2>/dev/null)"
 apply_sysctl
 fix_mglru
-apply_osense
 
 [ "$(cfg monitor)" = "0" ] && { log "monitor disabled, exit"; exit 0; }
 iv=$(cfg interval)
@@ -110,7 +108,6 @@ while true; do
   fi
   apply_sysctl
   fix_mglru
-  apply_osense
   if [ "$fast" -eq 0 ]; then
     set -- $(cat "$SYS/stat" 2>/dev/null)
     if [ -n "$1" ] && [ "$2" -gt 0 ] 2>/dev/null; then
