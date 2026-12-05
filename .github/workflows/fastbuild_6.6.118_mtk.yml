@@ -547,13 +547,8 @@ jobs:
             patch -p1 -F 3 < 10_enable_susfs_for_ksu.patch || true
           fi
           
-      - name: memcomp 源跳过 lz4 补丁
-        if: inputs.lz4_enable && contains(inputs.kernel_source, 'memcomp')
-        run: |
-          echo "::warning::memcomp 源缺少 lz4armv8/lz4accel.h，自动跳过 lz4 1.11.1 & zstd 1.6.0 补丁"
-
-      - name: 应用lz4 1.11.1 & zstd 1.6.0补丁
-        if: inputs.lz4_enable && !contains(inputs.kernel_source, 'memcomp')
+      - name: 应用lz4 1.11.1 & zstd 1.6.0补丁（memcomp 兼容）
+        if: inputs.lz4_enable
         run: |
           echo "正在添加lz4 1.11.1 & zstd 1.6.0补丁…"
           cd kernel_workspace
@@ -561,11 +556,15 @@ jobs:
           cp ./$GITHUB_ACTOR/zram_patch/001-lz4.patch ./common/
           cp ./$GITHUB_ACTOR/zram_patch/001-lz4-clearMake.patch ./common/
           cp ./$GITHUB_ACTOR/zram_patch/lz4armv8.S ./common/lib
-          cp ./$GITHUB_ACTOR/zram_patch/002-zstd.patch ./common/
+          cp ./$GITHUB_ACTOR/zram_patch/002-zstd-compat.patch ./common/
           cd ./common
-          git apply -p1 < 001-lz4.patch || true
-          git apply -p1 < 001-lz4-clearMake.patch || true
-          patch -p1 -F 3 --forward < 002-zstd.patch || true
+          git apply -p1 001-lz4.patch
+          git apply -p1 001-lz4-clearMake.patch || true
+          # 001 把 fs/f2fs/lz4armv8/lz4accel.h 移到 lib/lz4；但 fs/f2fs/compress.c 仍按原路径引用，补回兼容头
+          mkdir -p fs/f2fs/lz4armv8
+          cp lib/lz4/lz4armv8/lz4accel.h fs/f2fs/lz4armv8/lz4accel.h
+          # 002 原补丁的 crypto/zstd.c 与 memcomp 已内置的 level 参数冲突；compat 版只更新 lib/zstd 1.6.0 源码
+          patch -p1 -F 3 --forward < 002-zstd-compat.patch
 
       - name: 应用 lz4kd 补丁
         if: inputs.lz4kd_enable
