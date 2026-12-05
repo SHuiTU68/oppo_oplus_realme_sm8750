@@ -24,13 +24,12 @@ mglru=1
 `/data/adb/memcomp/sysctl.conf`（每行 `key=value`，`#` 注释；删掉某行即不干预）
 
 ```
-vm.swappiness=160
-vm.watermark_scale_factor=61
+vm.swappiness=100
+vm.watermark_scale_factor=50
 vm.page-cluster=0
 ```
 
-默认值取自本机 `PLC110 / 6.6.156-mc156g` 验证时的厂商值。需要 scene 风格时可改为
-`125 / 50 / 0`，或自行增加 `vm.min_free_kbytes` 等条目。
+默认值 `100 / 50 / 0` 是 2 GiB 压力 + app 切换实测较稳的组合；需要更接近 scene 时可改为 `125 / 50 / 0`，想回到厂商原值则用 `160 / 61 / 0`。
 
 ## 构建集成
 

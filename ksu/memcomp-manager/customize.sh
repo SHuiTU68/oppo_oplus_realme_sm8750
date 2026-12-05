@@ -17,10 +17,10 @@ mglru=1
 CFG
 
 # 开机与周期纠偏；删掉某行即不干预该项。
-# 默认值取自本机 memcomp 验证时的厂商值（PLC110 / 6.6.156-mc156g）。
+# 默认值取 2GB 压力 + app 切换实测较稳的组合（PLC110 / 6.6.156-mc156g）。
 [ -f /data/adb/memcomp/sysctl.conf ] || cat > /data/adb/memcomp/sysctl.conf <<'SYSCTL'
-vm.swappiness=160
-vm.watermark_scale_factor=61
+vm.swappiness=100
+vm.watermark_scale_factor=50
 vm.page-cluster=0
 SYSCTL
 
