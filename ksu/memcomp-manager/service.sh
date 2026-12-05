@@ -98,14 +98,24 @@ apply_osense
 iv=$(cfg interval)
 case "$iv" in ''|*[!0-9]*) iv=300 ;; esac
 
+# 厂商会在 boot_completed 之后才写入最终值（本机实测 wsf 会在服务启动后
+# 又被改成 112）。前 2 分钟每 10 秒纠偏一次，之后回到 interval。
+fast=12
 while true; do
-  sleep "$iv"
+  if [ "$fast" -gt 0 ]; then
+    sleep 10
+    fast=$((fast - 1))
+  else
+    sleep "$iv"
+  fi
   apply_sysctl
   fix_mglru
   apply_osense
-  set -- $(cat "$SYS/stat" 2>/dev/null)
-  if [ -n "$1" ] && [ "$2" -gt 0 ] 2>/dev/null; then
-    log "codec=$(cat "$SYS/compressor" 2>/dev/null) orig=$1 comp=$2 ratio=$(( $1 / $2 )) mglru=$(cat "$MGLRU" 2>/dev/null)"
+  if [ "$fast" -eq 0 ]; then
+    set -- $(cat "$SYS/stat" 2>/dev/null)
+    if [ -n "$1" ] && [ "$2" -gt 0 ] 2>/dev/null; then
+      log "codec=$(cat "$SYS/compressor" 2>/dev/null) orig=$1 comp=$2 ratio=$(( $1 / $2 )) mglru=$(cat "$MGLRU" 2>/dev/null)"
+    fi
   fi
   rotate_log
 done

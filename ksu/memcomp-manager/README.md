@@ -8,7 +8,7 @@
 - **状态监控**：周期性记录 memcomp `stat` 与压缩比，日志轮转。
 - **OSense 兼容**：在 post-fs-data 用 `osense.awk` 生成厂商 profile 的副本，只把 `swap`、`dynaZramConfig`、`cMemConfig` 三个 `switch` 由 `true` 改为 `false`，再 bind mount 回 `/my_stock/etc/extension/sys_osense_memory_config.xml`。其余字节和厂商配置不变；无法识别的 profile 直接跳过。
 - **MGLRU 保活**：若 `/sys/kernel/mm/lru_gen/enabled` 的 CORE 位被厂商脚本关闭，写回 `y`；开机与监控循环各检查一次。
-- **sysctl 固化**：按 `/data/adb/memcomp/sysctl.conf` 写入并周期性纠偏，防止 OSense/厂商脚本改写。
+- **sysctl 固化**：按 `/data/adb/memcomp/sysctl.conf` 写入并周期性纠偏，防止 OSense/厂商脚本改写；开机后前 2 分钟每 10 秒纠偏一次，之后按 `interval`。
 
 ## 配置
 
