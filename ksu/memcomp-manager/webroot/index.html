@@ -1,0 +1,10 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Memcomp Manager</title><link rel="stylesheet" href="style.css"></head>
+<body><h1>Memcomp Manager</h1>
+<div class="card"><div class="row"><span>压缩算法</span><b id="codec">-</b></div>
+<div class="row"><span>原始 / 压缩</span><b id="sz">-</b></div>
+<div class="row"><span>压缩比</span><b id="ratio">-</b></div></div>
+<div class="card"><button data-c="zstd">切到 zstd</button><button data-c="lz4">切到 lz4</button>
+<button id="refresh">刷新</button></div>
+<pre id="log"></pre><script src="app.js"></script></body></html>
