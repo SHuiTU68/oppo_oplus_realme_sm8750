@@ -1156,7 +1156,7 @@ jobs:
           path: |
             ${{ github.workspace }}/kernel_workspace/AnyKernel*.zip
             ${{ github.workspace }}/kernel_workspace/memcomp_manager_*.zip
-          archive: false
+          archive: true
 
   release:
     needs: build
@@ -1172,7 +1172,6 @@ jobs:
         with:
           name: ${{ needs.build.outputs.ak3name }}
           path: ./release_zips
-          skip-decompress: true
 
       - name: 设置环境变量
         run: |
