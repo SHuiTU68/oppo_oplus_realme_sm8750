@@ -2,23 +2,110 @@
 MODDIR=${0%/*}
 SYS=/sys/kernel/mm/memcomp
 CFG=/data/adb/memcomp/config
+SYSCTL=/data/adb/memcomp/sysctl.conf
 LOG=/data/adb/memcomp/memcomp.log
+MGLRU=/sys/kernel/mm/lru_gen/enabled
+
+log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
+. "$MODDIR/osense.sh"
 
 [ -d "$SYS" ] || exit 0
-mon=$(sed -n 's/^monitor=//p' "$CFG" | head -1)
-[ "$mon" = "1" ] || exit 0
-iv=$(sed -n 's/^interval=//p' "$CFG" | head -1)
-[ -n "$iv" ] || iv=300
+
+cfg() { sed -n "s/^$1=//p" "$CFG" 2>/dev/null | head -1; }
+
+SYSCTL_BAD=""
+mark_bad() {
+  case " $SYSCTL_BAD " in
+    *" $1 "*) ;;
+    *) SYSCTL_BAD="$SYSCTL_BAD $1"; log "sysctl: $1 $2" ;;
+  esac
+}
+
+apply_sysctl() {
+  [ -r "$SYSCTL" ] || return 0
+  while IFS='=' read -r key val; do
+    key=$(printf '%s' "$key" | tr -d '[:space:]')
+    val=$(printf '%s' "$val" | tr -d '\r')
+    val=${val# }
+    val=${val% }
+    case "$key" in
+      ''|'#'*) continue ;;
+    esac
+    case "$key" in
+      *[!A-Za-z0-9._-]*) mark_bad "$key" "invalid key"; continue ;;
+    esac
+    path="/proc/sys/$(printf '%s' "$key" | tr '.' '/')"
+    if [ ! -e "$path" ]; then
+      mark_bad "$key" "not present"
+      continue
+    fi
+    cur=$(cat "$path" 2>/dev/null)
+    [ "$cur" = "$val" ] && continue
+    if echo "$val" > "$path" 2>/dev/null; then
+      log "sysctl: $key $cur -> $val"
+    else
+      mark_bad "$key" "write failed ($cur)"
+    fi
+  done < "$SYSCTL"
+}
+
+MGLRU_WARNED=""
+MGLRU_FAILED=""
+fix_mglru() {
+  [ "$(cfg mglru)" = "0" ] && return 0
+  [ -e "$MGLRU" ] || return 0
+  if [ ! -w "$MGLRU" ]; then
+    if [ -z "$MGLRU_WARNED" ]; then
+      log "mglru: node not writable"
+      MGLRU_WARNED=1
+    fi
+    return 0
+  fi
+
+  cur=$(cat "$MGLRU" 2>/dev/null)
+  [ -n "$cur" ] || return 0
+  val=$((cur)) 2>/dev/null
+  if [ -n "$val" ] && [ $((val & 1)) -eq 1 ]; then
+    MGLRU_FAILED=""
+    return 0
+  fi
+
+  echo y > "$MGLRU" 2>/dev/null
+  now=$(cat "$MGLRU" 2>/dev/null)
+  val=$((now)) 2>/dev/null
+  if [ -n "$val" ] && [ $((val & 1)) -eq 1 ]; then
+    log "mglru: re-enabled $cur -> $now"
+    MGLRU_FAILED=""
+  elif [ -z "$MGLRU_FAILED" ]; then
+    log "mglru: re-enable failed ($cur -> ${now:-?})"
+    MGLRU_FAILED=1
+  fi
+}
+
+rotate_log() {
+  [ -f "$LOG" ] || return 0
+  size=$(wc -c < "$LOG" 2>/dev/null)
+  [ -n "$size" ] && [ "$size" -gt 262144 ] || return 0
+  tail -200 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
+}
+
+log "service: model=$(getprop ro.product.model 2>/dev/null) mglru=$(cat "$MGLRU" 2>/dev/null)"
+apply_sysctl
+fix_mglru
+apply_osense
+
+[ "$(cfg monitor)" = "0" ] && { log "monitor disabled, exit"; exit 0; }
+iv=$(cfg interval)
+case "$iv" in ''|*[!0-9]*) iv=300 ;; esac
 
 while true; do
   sleep "$iv"
-  set -- $(cat $SYS/stat 2>/dev/null)
-  [ -n "$1" ] && {
-    orig=$1; comp=$2
-    [ "$comp" -gt 0 ] 2>/dev/null && \
-      echo "$(date '+%F %T') codec=$(cat $SYS/compressor) orig=$orig comp=$comp ratio=$((orig / comp))" >> "$LOG"
-  }
-  # 日志轮转：超过 256 KiB 只留最后 200 行
-  [ -f "$LOG" ] && [ $(wc -c < "$LOG") -gt 262144 ] && \
-    tail -200 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
+  apply_sysctl
+  fix_mglru
+  apply_osense
+  set -- $(cat "$SYS/stat" 2>/dev/null)
+  if [ -n "$1" ] && [ "$2" -gt 0 ] 2>/dev/null; then
+    log "codec=$(cat "$SYS/compressor" 2>/dev/null) orig=$1 comp=$2 ratio=$(( $1 / $2 )) mglru=$(cat "$MGLRU" 2>/dev/null)"
+  fi
+  rotate_log
 done
