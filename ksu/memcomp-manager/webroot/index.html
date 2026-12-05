@@ -4,7 +4,11 @@
 <body><h1>Memcomp Manager</h1>
 <div class="card"><div class="row"><span>压缩算法</span><b id="codec">-</b></div>
 <div class="row"><span>原始 / 压缩</span><b id="sz">-</b></div>
-<div class="row"><span>压缩比</span><b id="ratio">-</b></div></div>
+<div class="row"><span>压缩比</span><b id="ratio">-</b></div>
+<div class="row"><span>池占用 / 上限</span><b id="pool">-</b></div></div>
 <div class="card"><button data-c="zstd">切到 zstd</button><button data-c="lz4">切到 lz4</button>
 <button id="refresh">刷新</button></div>
+<div class="card"><div class="row"><span>池上限 (MiB，0=不限)</span><b id="limit">-</b></div>
+<input id="limitin" type="number" min="0" step="64" placeholder="0">
+<button id="savelimit">保存上限</button></div>
 <pre id="log"></pre><script src="app.js"></script></body></html>

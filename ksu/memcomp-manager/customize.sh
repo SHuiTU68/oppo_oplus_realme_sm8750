@@ -14,6 +14,7 @@ compressor=zstd
 monitor=1
 interval=300
 mglru=1
+limit_mb=0
 CFG
 
 # 开机与周期纠偏；删掉某行即不干预该项。

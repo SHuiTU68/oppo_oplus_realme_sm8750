@@ -5,6 +5,7 @@
 ## 功能
 
 - **压缩算法热切换**：读取 `/sys/kernel/mm/memcomp/compressor`，按配置切换 zstd/lz4。
+- **压缩池上限**：通过内核 `limit_mb`（MiB，0=不限）限制 zsmalloc 压缩池占用；超限后新压缩分配返回 `-ENOSPC`，由上层回退。WebUI 可查看池占用/上限并保存。
 - **状态监控**：周期性记录 memcomp `stat` 与压缩比，日志轮转。
 - **OSense 兼容**：本模块不再自带挂载；由用户的元模块负责把 `sys_osense_memory_config.xml` 的 `swap`、`dynaZramConfig`、`cMemConfig` 三个开关改为 `false`。
 - **MGLRU 保活**：若 `/sys/kernel/mm/lru_gen/enabled` 的 CORE 位被厂商脚本关闭，写回 `y`；开机与监控循环各检查一次。
@@ -19,7 +20,10 @@ compressor=zstd
 monitor=1
 interval=300
 mglru=1
+limit_mb=0
 ```
+
+`limit_mb` 是压缩池上限（MiB），`0` 表示不限；节点为 `/sys/kernel/mm/memcomp/limit_mb`，需要包含该补丁的内核。WebUI 的“保存上限”会同时改 sysfs 与 `/data/adb/memcomp/config`，重启后继续生效。
 
 `/data/adb/memcomp/sysctl.conf`（每行 `key=value`，`#` 注释；删掉某行即不干预）
 

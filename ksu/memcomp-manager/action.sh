@@ -11,6 +11,10 @@ echo "compressor: $(cat $SYS/compressor 2>/dev/null)"
 set -- $(cat $SYS/stat 2>/dev/null)
 [ -n "$1" ] && echo "原始/压缩/占用: $1 / $2 / $3 bytes"
 [ "$2" -gt 0 ] 2>/dev/null && echo "压缩比: $(( $1 / $2 )):1"
+if [ -e "$SYS/limit_mb" ]; then
+  echo "池上限: $(cat "$SYS/limit_mb" 2>/dev/null) MiB (0=不限)"
+  [ -n "$3" ] && echo "池占用: $(( $3 / 1048576 )) MiB / $(cat "$SYS/limit_mb" 2>/dev/null) MiB"
+fi
 
 echo
 echo "=== 厂商干扰防护 ==="

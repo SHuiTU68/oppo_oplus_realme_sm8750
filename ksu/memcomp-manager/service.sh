@@ -88,9 +88,32 @@ rotate_log() {
   tail -200 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
 }
 
+LIMIT_WARNED=""
+apply_limit() {
+  want=$(cfg limit_mb)
+  case "$want" in
+    ''|*[!0-9]*) return 0 ;;
+  esac
+  if [ ! -e "$SYS/limit_mb" ]; then
+    if [ -z "$LIMIT_WARNED" ]; then
+      log "limit_mb: 内核没有 limit_mb 节点（旧内核？）"
+      LIMIT_WARNED=1
+    fi
+    return 0
+  fi
+  cur=$(cat "$SYS/limit_mb" 2>/dev/null)
+  [ "$want" = "$cur" ] && return 0
+  if echo "$want" > "$SYS/limit_mb" 2>/dev/null; then
+    log "limit_mb: $cur -> $(cat "$SYS/limit_mb" 2>/dev/null)"
+  else
+    log "limit_mb: 写入失败（当前 $cur）"
+  fi
+}
+
 log "service: model=$(getprop ro.product.model 2>/dev/null) mglru=$(cat "$MGLRU" 2>/dev/null)"
 apply_sysctl
 fix_mglru
+apply_limit
 
 [ "$(cfg monitor)" = "0" ] && { log "monitor disabled, exit"; exit 0; }
 iv=$(cfg interval)
@@ -108,10 +131,11 @@ while true; do
   fi
   apply_sysctl
   fix_mglru
+  apply_limit
   if [ "$fast" -eq 0 ]; then
     set -- $(cat "$SYS/stat" 2>/dev/null)
     if [ -n "$1" ] && [ "$2" -gt 0 ] 2>/dev/null; then
-      log "codec=$(cat "$SYS/compressor" 2>/dev/null) orig=$1 comp=$2 ratio=$(( $1 / $2 )) mglru=$(cat "$MGLRU" 2>/dev/null)"
+      log "codec=$(cat "$SYS/compressor" 2>/dev/null) orig=$1 comp=$2 ratio=$(( $1 / $2 )) mglru=$(cat "$MGLRU" 2>/dev/null) limit_mb=$(cat "$SYS/limit_mb" 2>/dev/null)"
     fi
   fi
   rotate_log
