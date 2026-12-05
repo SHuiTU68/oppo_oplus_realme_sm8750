@@ -24,6 +24,7 @@ on:
           - 'memcomp-6.6-v2'
           - 'memcomp-v1-6.6'
           - 'memcomp-156'
+          - 'memcomp-156-codec'
           - 'lts-gki-6.6.156-v6'
           - 'lts-gki-6.6.156-v7'
           - 'lts-gki-6.6.156-v8'
