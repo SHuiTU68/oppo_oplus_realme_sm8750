@@ -32,6 +32,13 @@ vm.page-cluster=0
 默认值取自本机 `PLC110 / 6.6.156-mc156g` 验证时的厂商值。需要 scene 风格时可改为
 `125 / 50 / 0`，或自行增加 `vm.min_free_kbytes` 等条目。
 
+## 构建集成
+
+构建仓库的 `fastbuild_6.6.118_mtk.yml` 每次编译内核时，会把本模块一起打包为
+`memcomp_manager_<内核版本>-<kernel_suffix>.zip`，与 `AnyKernel3_*.zip` 同批上传到
+Actions artifact 并附加到同一个 Release。模块 `module.prop` 的 `version` 与描述会在
+打包时替换成当次内核版本，因此每个后缀的内核都有配套模块，不需要单独维护版本。
+
 ## 卸载
 
 卸载后重启即可撤销 OSense bind mount；`/data/adb/memcomp` 下的配置与日志会保留。

@@ -163,6 +163,9 @@ jobs:
       actions: write
       contents: read
     steps:
+      - name: 检出构建仓库（模块与 ABI 辅助文件）
+        uses: actions/checkout@v4
+
       - name: 安装环境依赖+初始化源码仓库及llvm-Clang18工具链
         run: |
           rm -rf kernel_workspace
@@ -1089,6 +1092,32 @@ jobs:
           echo "BBG: ${{ github.event.inputs.baseband_guard }}" >> ./ak3.log
           zip -z ../$AK3_NAME < ./ak3.log
 
+      - name: 打包 memcomp_manager 模块（按本次内核版本）
+        id: create_module_zip
+        run: |
+          set -e
+          CLEAN_SUB_VERSION="${{ env.SUB_VERSION }}"
+          CLEAN_SUB_VERSION="${CLEAN_SUB_VERSION%_mtk}"
+          if [[ -n "${{ github.event.inputs.kernel_suffix }}" ]]; then
+            FULL_VERSION=${{ env.KERNEL_VERSION }}.${CLEAN_SUB_VERSION}-${{ github.event.inputs.kernel_suffix }}
+          else
+            FULL_VERSION=${{ env.KERNEL_VERSION }}.${CLEAN_SUB_VERSION}-${{ env.KERNEL_NAME }}
+          fi
+          MODULE_SRC="$GITHUB_WORKSPACE/ksu/memcomp-manager"
+          if [[ ! -f "$MODULE_SRC/module.prop" ]]; then
+            echo "未找到模块源码：$MODULE_SRC"
+            exit 1
+          fi
+          MODULE_DIR="$GITHUB_WORKSPACE/kernel_workspace/memcomp_manager_build"
+          rm -rf "$MODULE_DIR"
+          cp -a "$MODULE_SRC" "$MODULE_DIR"
+          sed -i "s|^version=.*|version=$FULL_VERSION|" "$MODULE_DIR/module.prop"
+          sed -i "s|^description=.*|description=Memcomp 运行时管理（适配 $FULL_VERSION）：压缩算法热切换、状态与压缩比监控、OSense 兼容、MGLRU 保活、sysctl 固化。需要对应版本 memcomp 内核。|" "$MODULE_DIR/module.prop"
+          MODULE_ZIP="memcomp_manager_${FULL_VERSION}.zip"
+          (cd "$MODULE_DIR" && zip -qr "$GITHUB_WORKSPACE/kernel_workspace/$MODULE_ZIP" .)
+          echo "modname=$MODULE_ZIP" >> "$GITHUB_OUTPUT"
+          echo "已生成 $MODULE_ZIP"
+
       - name: 上传 Ccache 调试日志
         if: always() && inputs.ccache_debug
         uses: actions/upload-artifact@v7
@@ -1123,7 +1152,10 @@ jobs:
       - name: 上传 ZIP 工件
         uses: actions/upload-artifact@v7
         with:
-          path: ${{ github.workspace }}/kernel_workspace/AnyKernel*.zip
+          name: ${{ steps.create_zip.outputs.ak3name }}
+          path: |
+            ${{ github.workspace }}/kernel_workspace/AnyKernel*.zip
+            ${{ github.workspace }}/kernel_workspace/memcomp_manager_*.zip
           archive: false
 
   release:
@@ -1189,6 +1221,7 @@ jobs:
           - 编译时间: ${{ env.TIME_FORM }}
           - 机型：欧加真天玑9400+通用 ${{ env.KERNEL_VERSION }}.${{ env.SUB_VERSION }} 内核（基于一加Ace5 Ultra ${{ env.KERNEL_VERSION }}.${{ env.SUB_VERSION }} 版官方OKI源码）
           - KSU分支：${{ env.KSU_TYPENAME }}
+          - 配套模块：memcomp_manager_*.zip（与内核同后缀，刷完内核后安装）
           - susfs支持：${{ github.event.inputs.susfs_enable }}
           - KPM支持 ：${{ github.event.inputs.kpm_enable }}
           - LZ4支持：${{ github.event.inputs.lz4_enable }}
@@ -1225,4 +1258,5 @@ jobs:
             --repo "${{ github.repository }}" \
             --title "${{ env.TAG_HEAD }}-${{ env.FULL_VERSION }}" \
             --notes-file release_notes.md \
-            release_zips/AnyKernel3_*.zip
+            release_zips/AnyKernel3_*.zip \
+            release_zips/memcomp_manager_*.zip
