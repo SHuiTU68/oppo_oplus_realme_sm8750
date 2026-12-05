@@ -547,8 +547,13 @@ jobs:
             patch -p1 -F 3 < 10_enable_susfs_for_ksu.patch || true
           fi
           
+      - name: memcomp 源跳过 lz4 补丁
+        if: inputs.lz4_enable && contains(inputs.kernel_source, 'memcomp')
+        run: |
+          echo "::warning::memcomp 源缺少 lz4armv8/lz4accel.h，自动跳过 lz4 1.11.1 & zstd 1.6.0 补丁"
+
       - name: 应用lz4 1.11.1 & zstd 1.6.0补丁
-        if: inputs.lz4_enable
+        if: inputs.lz4_enable && !contains(inputs.kernel_source, 'memcomp')
         run: |
           echo "正在添加lz4 1.11.1 & zstd 1.6.0补丁…"
           cd kernel_workspace
