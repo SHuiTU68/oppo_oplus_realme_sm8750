@@ -13,22 +13,14 @@ on:
   workflow_dispatch:
     inputs:
       kernel_source:
-        description: '内核源码分支(标准分支/含 memcomp 内存压缩移植的 memcomp-port 分支/LTS 基线分支)'
+        description: '内核源码分支(厂商基座 / LTS 6.6.156 / LTS 6.6.156 + memcomp)'
         required: true
         type: choice
         default: 'oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra'
         options:
           - 'oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra'
-          - 'oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra-6.6-LTS'
-          - 'memcomp-port'
-          - 'memcomp-6.6-v2'
-          - 'memcomp-v1-6.6'
-          - 'memcomp-156'
-          - 'memcomp-156-codec'
-          - 'lts-gki-6.6.156-v6'
-          - 'lts-gki-6.6.156-v7'
-          - 'lts-gki-6.6.156-v8'
-          - 'lts-gki-6.6.163'
+          - 'lts-6.6.156'
+          - 'lts-6.6.156-memcomp'
       memcomp_disable:
         description: '仅排查用：选择 memcomp-port 时关闭 memcomp 并恢复 ZRAM(正常使用请保持 false)'
         required: true
