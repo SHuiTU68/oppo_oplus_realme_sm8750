@@ -17,6 +17,9 @@ mglru=1
 limit_mb=0
 CFG
 
+# 旧版配置没有 limit_mb 时补一行，避免升级后 WebUI 输入框为空。
+[ -f /data/adb/memcomp/config ] && ! grep -q '^limit_mb=' /data/adb/memcomp/config && echo 'limit_mb=0' >> /data/adb/memcomp/config
+
 # 开机与周期纠偏；删掉某行即不干预该项。
 # 默认值取 2GB 压力 + app 切换实测较稳的组合（PLC110 / 6.6.156-mc156g）。
 [ -f /data/adb/memcomp/sysctl.conf ] || cat > /data/adb/memcomp/sysctl.conf <<'SYSCTL'
