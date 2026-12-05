@@ -22,7 +22,7 @@ on:
           - 'lts-6.6.156'
           - 'lts-6.6.156-memcomp'
       memcomp_disable:
-        description: '仅排查用：选择 memcomp-port 时关闭 memcomp 并恢复 ZRAM(正常使用请保持 false)'
+        description: '仅排查用：关闭 memcomp 并恢复 ZRAM(正常使用请保持 false)'
         required: true
         type: boolean
         default: 'false'
@@ -823,7 +823,7 @@ jobs:
             echo "CONFIG_ZRAM_WRITEBACK=y" >> ./common/arch/arm64/configs/gki_defconfig
             echo "CONFIG_ZRAM_MULTI_COMP=y" >> ./common/arch/arm64/configs/gki_defconfig
           else
-            echo "检测到 memcomp-port 源码分支，应用 memcomp 内存压缩配置…"
+            echo "检测到 memcomp 源码分支，应用 memcomp 内存压缩配置…"
             echo "CONFIG_SWAP=y" >> ./common/arch/arm64/configs/gki_defconfig
             echo "CONFIG_MEMCOMP=y" >> ./common/arch/arm64/configs/gki_defconfig
             echo 'CONFIG_MEMCOMP_DEFAULT_COMPRESSOR="zstd"' >> ./common/arch/arm64/configs/gki_defconfig
