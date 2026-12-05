@@ -561,8 +561,12 @@ jobs:
           git apply -p1 001-lz4.patch
           git apply -p1 001-lz4-clearMake.patch || true
           # 001 把 fs/f2fs/lz4armv8/lz4accel.h 移到 lib/lz4；但 fs/f2fs/compress.c 仍按原路径引用，补回兼容头
+          # 该头没有 include guard，而 include/linux/lz4.h 也会引 lib 版；先加 guard 再复制，避免重复定义
+          HDR=lib/lz4/lz4armv8/lz4accel.h
+          { echo '#ifndef LZ4ARMV8_LZ4ACCEL_H'; echo '#define LZ4ARMV8_LZ4ACCEL_H'; cat "$HDR"; echo '#endif /* LZ4ARMV8_LZ4ACCEL_H */'; } > "$HDR.tmp"
+          mv "$HDR.tmp" "$HDR"
           mkdir -p fs/f2fs/lz4armv8
-          cp lib/lz4/lz4armv8/lz4accel.h fs/f2fs/lz4armv8/lz4accel.h
+          cp "$HDR" fs/f2fs/lz4armv8/lz4accel.h
           # 002 原补丁的 crypto/zstd.c 与 memcomp 已内置的 level 参数冲突；compat 版只更新 lib/zstd 1.6.0 源码
           patch -p1 -F 3 --forward < 002-zstd-compat.patch
 
