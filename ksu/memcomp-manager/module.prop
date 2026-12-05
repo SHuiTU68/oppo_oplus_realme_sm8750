@@ -1,0 +1,6 @@
+id=memcomp_manager
+name=Memcomp Manager
+version=v1.0
+versionCode=1
+author=SHuiTU68
+description=Memcomp 运行时管理：压缩算法热切换、状态与压缩比监控、开机策略持久化。需要 lts-6.6.156-memcomp 内核。
