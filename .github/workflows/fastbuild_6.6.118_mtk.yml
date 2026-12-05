@@ -559,7 +559,7 @@ jobs:
           cd ./common
           git apply -p1 001-lz4.patch
           # 001 已把实现迁到 lib/lz4；删掉 f2fs 里对旧 .o 的引用，避免 No rule to make target
-          sed -i '/lz4armv8\/lz4accel.o/d' fs/f2fs/Makefile
+          sed -i '/addprefix lz4armv8/d' fs/f2fs/Makefile
           # 001 把 fs/f2fs/lz4armv8/lz4accel.h 移到 lib/lz4；但 fs/f2fs/compress.c 仍按原路径引用，补回兼容头
           # 该头没有 include guard，而 include/linux/lz4.h 也会引 lib 版；先加 guard 再复制，避免重复定义
           HDR=lib/lz4/lz4armv8/lz4accel.h
