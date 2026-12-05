@@ -1,0 +1,4 @@
+body{font-family:system-ui;margin:0;padding:16px;background:#101418;color:#e6edf3}
+h1{font-size:18px;margin:0 0 12px}.card{background:#1a2028;border-radius:12px;padding:12px;margin-bottom:12px}
+.row{display:flex;justify-content:space-between;padding:4px 0}button{background:#2f81f7;color:#fff;border:0;border-radius:8px;padding:8px 12px;margin-right:8px}
+pre{background:#1a2028;border-radius:12px;padding:12px;overflow:auto;font-size:12px}
