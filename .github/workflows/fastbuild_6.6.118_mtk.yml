@@ -847,6 +847,10 @@ jobs:
             echo "# CONFIG_ZRAM is not set" >> ./common/arch/arm64/configs/gki_defconfig
             echo "# CONFIG_ZSWAP is not set" >> ./common/arch/arm64/configs/gki_defconfig
             echo "CONFIG_ZMS=y" >> ./common/arch/arm64/configs/gki_defconfig
+            if [ "${{ inputs.kernel_suffix }}" = "hddc4k" ]; then
+              echo "CONFIG_KUNIT=y" >> ./common/arch/arm64/configs/gki_defconfig
+              echo "CONFIG_ZMS_KUNIT_TEST=y" >> ./common/arch/arm64/configs/gki_defconfig
+            fi
           fi
 
       - name: 启用Re-Kernel支持
