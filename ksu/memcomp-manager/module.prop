@@ -1,6 +1,6 @@
 id=memcomp_manager
 name=Memcomp Manager
-version=v1.9-hddc2
-versionCode=10
+version=v2.0-zms
+versionCode=11
 author=SHuiTU68
-description=Memcomp 运行时管理：压缩算法热切换、压缩池上限、swapfile 默认关闭（需要时手动开启 512MB）、状态与压缩比监控、MGLRU 保活、sysctl 固化；OSense profile 由 NoMount 元模块注入，本模块不再 bind mount。需要 lts-6.6.156-memcomp 内核（lightwb 回写需 a8ffbad 及之后）。
+description=Memcomp 运行时管理 + ZMS/HDDC 准备：压缩算法热切换、池上限、swapfile 默认关闭、ZMS loop 镜像/loop 准备（默认关闭，内核 zms_blkdev 尚未消费）、kcompressd 状态、MGLRU/sysctl；OSense 由 NoMount 元模块注入。需要 hddc7 及之后内核。

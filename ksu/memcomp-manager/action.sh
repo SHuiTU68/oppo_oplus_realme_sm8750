@@ -47,5 +47,22 @@ for k in vm.swappiness vm.watermark_scale_factor vm.page-cluster; do
 done
 
 echo
+echo "=== ZMS / kcompressd ==="
+ZMS_LOOP_FILE=/data/adb/memcomp/zms_loop
+if [ -f "$ZMS_LOOP_FILE" ]; then
+  dev=$(cat "$ZMS_LOOP_FILE" 2>/dev/null)
+  echo "loop: ${dev:-?}"
+  [ -b "$dev" ] && echo "loop 容量: $(( $(blockdev --getsize64 "$dev" 2>/dev/null) / 1048576 )) MiB" || echo "loop: 未就绪"
+else
+  echo "loop: 未启用（zms_loop_enable=0）"
+fi
+threads=""
+for f in /proc/[0-9]*/task/[0-9]*/comm; do
+  n=$(cat "$f" 2>/dev/null)
+  case "$n" in kcompressd/*) threads="$threads $n" ;; esac
+done
+echo "kcompressd:${threads:- 未检测到（内核需 hddc6+）}"
+
+echo
 echo "=== 最近日志 ==="
 tail -n 10 "$LOG" 2>/dev/null || echo "(暂无)"

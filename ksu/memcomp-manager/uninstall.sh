@@ -6,5 +6,11 @@ if grep -q "^$SWAPFILE " /proc/swaps 2>/dev/null; then
   swapoff "$SWAPFILE" 2>/dev/null
 fi
 [ -f "$SWAPFILE" ] && rm -f "$SWAPFILE"
+# 清理 ZMS loop/镜像
+MODDIR=${0%/*}
+if [ -f "$MODDIR/zms-loop.sh" ]; then
+  . "$MODDIR/zms-loop.sh"
+  zms_cleanup_loop
+fi
 # 保留 /data/adb/memcomp 下的配置与日志，便于重装后排障。
 exit 0

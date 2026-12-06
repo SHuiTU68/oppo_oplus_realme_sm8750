@@ -16,17 +16,21 @@ interval=300
 mglru=1
 limit_mb=0
 swapfile_enable=0
-swapfile_mb=512
+swapfile_mb=2048
+zms_loop_enable=0
+zms_img_mb=2048
 CFG
 
 # 旧版配置没有 limit_mb 时补一行，避免升级后 WebUI 输入框为空。
 [ -f /data/adb/memcomp/config ] && ! grep -q '^limit_mb=' /data/adb/memcomp/config && echo 'limit_mb=0' >> /data/adb/memcomp/config
 # 旧版没有 swapfile 配置时补上：默认关闭，避免模块创建的 swapfile 触发 memcomp swapcache 崩溃。
 [ -f /data/adb/memcomp/config ] && ! grep -q '^swapfile_enable=' /data/adb/memcomp/config && echo 'swapfile_enable=0' >> /data/adb/memcomp/config
-[ -f /data/adb/memcomp/config ] && ! grep -q '^swapfile_mb=' /data/adb/memcomp/config && echo 'swapfile_mb=512' >> /data/adb/memcomp/config
+[ -f /data/adb/memcomp/config ] && ! grep -q '^swapfile_mb=' /data/adb/memcomp/config && echo 'swapfile_mb=2048' >> /data/adb/memcomp/config
+[ -f /data/adb/memcomp/config ] && ! grep -q '^zms_loop_enable=' /data/adb/memcomp/config && echo 'zms_loop_enable=0' >> /data/adb/memcomp/config
+[ -f /data/adb/memcomp/config ] && ! grep -q '^zms_img_mb=' /data/adb/memcomp/config && echo 'zms_img_mb=2048' >> /data/adb/memcomp/config
 
-for cmd in dd mkswap swapon swapoff; do
-  command -v "$cmd" >/dev/null 2>&1 || ui_print "! 缺少 $cmd，swapfile 可能无法启用"
+for cmd in dd mkswap swapon swapoff truncate losetup; do
+  command -v "$cmd" >/dev/null 2>&1 || ui_print "! 缺少 $cmd，相关功能可能无法启用"
 done
 
 # 生成 NoMount 元模块可注入的 OSense 副本：
@@ -54,6 +58,7 @@ set_perm $MODPATH/post-fs-data.sh 0 0 0755
 set_perm $MODPATH/service.sh 0 0 0755
 set_perm $MODPATH/action.sh 0 0 0755
 set_perm $MODPATH/osense-meta.sh 0 0 0755
+set_perm $MODPATH/zms-loop.sh 0 0 0755
 set_perm $MODPATH/osense.awk 0 0 0644
 set_perm /data/adb/memcomp/config 0 0 0600
 set_perm /data/adb/memcomp/sysctl.conf 0 0 0600

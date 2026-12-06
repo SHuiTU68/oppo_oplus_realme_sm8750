@@ -15,8 +15,8 @@ log "boot: model=$(getprop ro.product.model 2>/dev/null) kernel=$(uname -r 2>/de
 setup_swap() {
   [ "$(cfg swapfile_enable)" = "1" ] || { log "swapfile: disabled"; return 0; }
   mb=$(cfg swapfile_mb)
-  case "$mb" in ''|*[!0-9]*) mb=512 ;; esac
-  [ "$mb" -ge 128 ] 2>/dev/null || mb=512
+  case "$mb" in ''|*[!0-9]*) mb=2048 ;; esac
+  [ "$mb" -ge 128 ] 2>/dev/null || mb=2048
   size=$((mb * 1048576))
 
   if grep -q "^$SWAPFILE " /proc/swaps 2>/dev/null; then
@@ -48,6 +48,13 @@ setup_swap() {
 }
 
 setup_swap
+
+# ZMS 块后端：只准备镜像/loop，内核 zms_blkdev 还没消费；
+# zms_loop_enable=1 时才创建，默认关闭避免无意义占用。
+if [ -f "$MODDIR/zms-loop.sh" ]; then
+  . "$MODDIR/zms-loop.sh"
+  zms_setup_loop || log "zms: loop 未启用或准备失败"
+fi
 
 want=$(sed -n 's/^compressor=//p' "$CFG" 2>/dev/null | head -1)
 cur=$(cat "$SYS/compressor" 2>/dev/null)

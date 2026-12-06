@@ -127,6 +127,10 @@ apply_sysctl
 fix_mglru
 apply_limit
 ensure_swap
+if [ -f "$MODDIR/zms-loop.sh" ]; then
+  . "$MODDIR/zms-loop.sh"
+  zms_ensure_loop
+fi
 
 [ "$(cfg monitor)" = "0" ] && { log "monitor disabled, exit"; exit 0; }
 iv=$(cfg interval)

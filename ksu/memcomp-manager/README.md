@@ -69,6 +69,14 @@ memcomp 内核自带 writeback，但默认只在压缩池“条目数 ≥66.7%�
 - 若内核没有 lightwb 补丁，swap 仍会启用，但 memcomp 仍按原 66.7%/25% 阈值回写，日常基本不触发；
 - 若不需要，把 `swapfile_enable` 改为 `0` 并重启，或卸载模块。
 
+## ZMS / HDDC（实验）
+
+- `zms_loop_enable=0`（默认关闭）：设为 1 后，模块会把 `/data/adb/memcomp/zms.img`（`zms_img_mb`，默认 2048）挂到空闲 loop，并把设备路径写入 `/data/adb/memcomp/zms_loop`。
+- 这一层只准备 loop；**当前内核的 `zms_blkdev` 还没有消费它**，所以不会改变 memcomp 行为，也不会自动写盘。
+- `kcompressd/0,1` 由 hddc6+ 内核创建；模块 `action.sh` 会尝试列出线程名。普通 WebUI 无权读取 `/proc` 时可能显示“未检测到”，不代表线程不存在。
+- 等内核接上 `zms_blkdev` 后，模块会再把 `zms_loop` 传给内核接口；在那之前开启 loop 只会多一个空闲 loop 设备。
+- HDDC 的 alias/delta/双 Slab/CRC 统计目前没有 debugfs 导出，WebUI 暂不显示。
+
 ## OSense 与 NoMount
 
 NoMount 是 KernelSU/APatch 的元模块，它扫描 `/data/adb/modules` 下每个模块的分区目录（`system/`、`system/my_stock/` 等），用 VFS 重定向把模块文件注入到真实路径，不产生 mount。标准模块不需要 `metamodule=true` 之类的标记；NoMount 只处理模块里**实际存在**的分区文件。本模块之前只有脚本和 `webroot`，没有可注入文件，所以 NoMount 没有内容可挂——不是缺“特征”。
