@@ -326,14 +326,24 @@ jobs:
             echo "正在配置KernelSU Next（${{ github.event.inputs.ksun_hook }} 钩子，dev-susfs）..."
             curl -LSs "https://raw.githubusercontent.com/pershoot/KernelSU-Next/refs/heads/dev-susfs/kernel/setup.sh" | bash -s dev-susfs
             cd KernelSU-Next
-            # 版本号按上游 kernel/Kbuild 的算法计算（必须在删除 .git 前完成）：
-            #   BASE_BRANCH = 当前分支去掉后缀(dev-susfs -> dev)
-            #   BASE_COMMIT = merge-base(HEAD, origin/dev)
-            #   KSU_VERSION = 30000 + rev-list --count(BASE_COMMIT)
-            # 原来的 GitHub API 方式未鉴权，被限流时 expr 退化为 30000，导致版本号恒为 30000
+            # 版本号跟随上游 KernelSU-Next dev 分支（必须在删除 .git 前完成）：
+            #   优先用 GitHub API 读取上游 dev 的提交总数（当前 33758 = 30000 + 3758）；
+            #   API 不可用时回落到 fork 内已同步的 origin/dev 提交数；
+            #   两者都失败才回落到当前分支 merge-base 的真实提交数
             KSU_BASE_BRANCH=$(git rev-parse --abbrev-ref HEAD | sed 's:-.*::')
             KSU_BASE_COMMIT=$(git merge-base HEAD "origin/${KSU_BASE_BRANCH}" 2>/dev/null || git merge-base HEAD origin/main 2>/dev/null || echo HEAD)
-            KSU_GIT_VERSION=$(git rev-list --count "${KSU_BASE_COMMIT}" 2>/dev/null || echo 0)
+            KSU_LOCAL_GIT_VERSION=$(git rev-list --count "${KSU_BASE_COMMIT}" 2>/dev/null || echo 0)
+            UPSTREAM_COMMITS=$(curl -sI -H "Authorization: Bearer ${{ github.token }}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/KernelSU-Next/KernelSU-Next/commits?sha=dev&per_page=1" | grep -i "^link:" | sed -n 's/.*page=\([0-9]*\)>; rel="last".*/\1/p')
+            if [ -z "$UPSTREAM_COMMITS" ]; then
+              UPSTREAM_COMMITS=$(git rev-list --count origin/dev 2>/dev/null || true)
+            fi
+            if [ -n "$UPSTREAM_COMMITS" ]; then
+              KSU_GIT_VERSION="$UPSTREAM_COMMITS"
+              echo "KernelSU Next 版本跟随上游 dev：$KSU_GIT_VERSION 个提交（本分支 merge-base 为 $KSU_LOCAL_GIT_VERSION）"
+            else
+              KSU_GIT_VERSION="$KSU_LOCAL_GIT_VERSION"
+              echo "上游版本获取失败，使用本分支 merge-base：$KSU_GIT_VERSION 个提交"
+            fi
             KSU_VERSION=$((30000 + KSU_GIT_VERSION))
             rm -rf .git
             echo "KernelSU Next 版本: $KSU_VERSION (base=${KSU_BASE_BRANCH}, commits=${KSU_GIT_VERSION})"
