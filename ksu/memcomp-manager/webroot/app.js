@@ -164,6 +164,18 @@ async function refresh() {
   setText('home-android', `Android ${(s.ANDROID || '—').trim()}`);
   setText('home-kernel', (s.KERNEL || '—').trim());
   setText('home-version', version);
+  setText('dash-comp', fmtBytes(compressed));
+  setText('dash-ratio', compressed > 0 ? (orig / compressed).toFixed(2) + '×' : '—');
+  setText('dash-save', fmtBytes(Math.max(0, orig - compressed)));
+  setText('dash-pool', fmtBytes(pool));
+  const limitBytes = Number(limit) > 0 ? Number(limit) * 1024 * 1024 : 0;
+  const pct = limitBytes > 0 ? Math.min(100, (pool / limitBytes) * 100)
+    : (memTotal > 0 ? Math.min(100, (pool / memTotal) * 100) : 0);
+  const fill = $('dash-fill');
+  if (fill) fill.style.width = pct.toFixed(1) + '%';
+  setText('dash-pool-foot', `池 ${fmtBytes(pool)} · ${pct.toFixed(1)}%`);
+  setText('dash-limit-foot', limitBytes > 0 ? `上限 ${fmtBytes(limitBytes)}` : `RAM ${fmtBytes(memTotal)}`);
+
   setText('home-zms', zmsOn ? (zmsLoop ? `${zmsLoop} · ${fmtBytes(zmsImg)}` : '待重启') : '未启用');
   setText('home-kcomp', kcompList.length ? kcompList.join(' / ') : '未检测到');
 
