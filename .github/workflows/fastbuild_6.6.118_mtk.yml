@@ -58,13 +58,16 @@ on:
           - 'midori'
           - 'none'
       ksun_hook:
-        description: 'KernelSU Next钩子模式(inline/hybrid, 均使用 dev-susfs 分支；inline 使管理器显示 Inline，hybrid 显示 Hybrid，实际均为 SUSFS 内联，仅ksunext生效)'
+        description: 'KernelSU Next钩子模式(inline/hybrid走dev-susfs; manual/kprobes/syscall_table走legacy分支, 仅ksunext生效)'
         required: true
         type: choice
         default: 'inline'
         options:
           - 'inline'
           - 'hybrid'
+          - 'manual'
+          - 'kprobes'
+          - 'syscall_table'
       midori_hook:
         description: 'midori01/KernelSU钩子方式(仅ksu_type=midori生效): kprobes=main运行时; manual=xx+手动补丁; syscall_table=xx+篡改sys_call_table; branch_link=xx+覆写b/bl; deinlined=xx+SUSFS去内联; susfs_enable=true时所有方式均应用De-inlined SUSFS(kprobes会回落xx+branch_link)'
         required: true
@@ -81,11 +84,6 @@ on:
         required: true
         type: boolean
         default: 'true'
-      hide_adb_jdwp:
-        description: '是否隐藏 adbd/JDWP unix socket(依赖 susfs，需 susfs_enable=true；默认关闭)'
-        required: true
-        type: boolean
-        default: 'false'
       kpm_enable:
         description: '是否开启kpm(使用KpatchNext独立实现kpm(支持任意KSU/面具环境); 不需要可保持默认关闭)'
         required: true
@@ -326,43 +324,111 @@ jobs:
             echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
             echo "ksuver=$KSU_VERSION" >> $GITHUB_OUTPUT
           elif [[ ${{ github.event.inputs.ksu_type }} == "ksunext" ]]; then
-            # inline / hybrid 均使用 dev-susfs：SUSFS 内联钩子 + setuid/AVC 等钩子共存，
-            # 管理器会依据 tracepoint/kprobe 能力自动报告为 Hybrid 或 Inline
-            echo "正在配置KernelSU Next（${{ github.event.inputs.ksun_hook }} 钩子，dev-susfs）..."
-            curl -LSs "https://raw.githubusercontent.com/pershoot/KernelSU-Next/refs/heads/dev-susfs/kernel/setup.sh" | bash -s dev-susfs
-            cd KernelSU-Next
-            # inline 选项实际就是 SUSFS 内联钩子，让管理器显示与实现一致（hybrid 保留原 Hybrid 标签）
-            if [[ "${{ github.event.inputs.ksun_hook }}" == "inline" ]]; then
-              sed -i 's/"Hybrid"/"Inline"/' kernel/supercall/dispatch.c
-              echo "已将 KernelSU Next 管理器 Hook 模式显示改为 Inline"
-            fi
-            # 版本号跟随上游 KernelSU-Next dev 分支（必须在删除 .git 前完成）：
-            #   优先用 GitHub API 读取上游 dev 的提交总数（当前 33758 = 30000 + 3758）；
-            #   API 不可用时回落到 fork 内已同步的 origin/dev 提交数；
-            #   两者都失败才回落到当前分支 merge-base 的真实提交数
-            KSU_BASE_BRANCH=$(git rev-parse --abbrev-ref HEAD | sed 's:-.*::')
-            KSU_BASE_COMMIT=$(git merge-base HEAD "origin/${KSU_BASE_BRANCH}" 2>/dev/null || git merge-base HEAD origin/main 2>/dev/null || echo HEAD)
-            KSU_LOCAL_GIT_VERSION=$(git rev-list --count "${KSU_BASE_COMMIT}" 2>/dev/null || echo 0)
-            UPSTREAM_COMMITS=$(curl -sI -H "Authorization: Bearer ${{ github.token }}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/KernelSU-Next/KernelSU-Next/commits?sha=dev&per_page=1" | grep -i "^link:" | sed -n 's/.*page=\([0-9]*\)>; rel="last".*/\1/p')
-            if [ -z "$UPSTREAM_COMMITS" ]; then
-              UPSTREAM_COMMITS=$(git rev-list --count origin/dev 2>/dev/null || true)
-            fi
-            if [ -n "$UPSTREAM_COMMITS" ]; then
-              KSU_GIT_VERSION="$UPSTREAM_COMMITS"
-              echo "KernelSU Next 版本跟随上游 dev：$KSU_GIT_VERSION 个提交（本分支 merge-base 为 $KSU_LOCAL_GIT_VERSION）"
+            if [[ ${{ github.event.inputs.ksun_hook }} == "inline" || ${{ github.event.inputs.ksun_hook }} == "hybrid" ]]; then
+              # inline / hybrid 均使用 dev-susfs：SUSFS 内联钩子 + setuid/AVC 等钩子共存，
+              # 管理器会依据 tracepoint/kprobe 能力自动报告为 Hybrid 或 Inline
+              echo "正在配置KernelSU Next（${{ github.event.inputs.ksun_hook }} 钩子，dev-susfs）..."
+              curl -LSs "https://raw.githubusercontent.com/pershoot/KernelSU-Next/refs/heads/dev-susfs/kernel/setup.sh" | bash -s dev-susfs
+              cd KernelSU-Next
+              rm -rf .git
+              KSU_VERSION=$(expr $(curl -sI "https://api.github.com/repos/pershoot/KernelSU-Next/commits?sha=dev&per_page=1" | grep -i "link:" | sed -n 's/.*page=\([0-9]*\)>; rel="last".*/\1/p') "+" 30000)
+              echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
+              echo "ksuver=$KSU_VERSION" >> $GITHUB_OUTPUT
+              sed -i "s/KSU_VERSION_FALLBACK := 1/KSU_VERSION_FALLBACK := $KSU_VERSION/g" kernel/Kbuild
+              KSU_GIT_TAG=$(curl -sL "https://api.github.com/repos/KernelSU-Next/KernelSU-Next/tags" | grep -o '"name": *"[^"]*"' | head -n 1 | sed 's/"name": "//;s/"//')
+              sed -i "s/KSU_VERSION_TAG_FALLBACK := v0.0.1/KSU_VERSION_TAG_FALLBACK := $KSU_GIT_TAG/g" kernel/Kbuild
             else
-              KSU_GIT_VERSION="$KSU_LOCAL_GIT_VERSION"
-              echo "上游版本获取失败，使用本分支 merge-base：$KSU_GIT_VERSION 个提交"
+              # manual / kprobes / syscall_table 使用 legacy 布局的 KernelSU-Next
+              cd "$GITHUB_WORKSPACE/kernel_workspace"
+              if [[ "${{ github.event.inputs.susfs_enable }}" == "true" ]]; then
+                # 该 fork 基于 legacy（ksun v3.4.0）+ SUSFS v2.3.0 集成，保留 manual/kprobes/syscall_table 三种钩子
+                echo "正在配置KernelSU Next（${{ github.event.inputs.ksun_hook }} 钩子，legacy + SUSFS）..."
+                git clone --depth=1 -b ksun-v3.4.0-legacy-susfs-v2.3.0 https://github.com/wshamroukh/KernelSU-Next-SUSFS-kernelv4.19 KernelSU-Next
+                ln -sfn ../../KernelSU-Next/kernel ./common/drivers/kernelsu
+                grep -q "kernelsu" ./common/drivers/Makefile || printf "\nobj-\$(CONFIG_KSU) += kernelsu/\n" >> ./common/drivers/Makefile
+                grep -q 'source "drivers/kernelsu/Kconfig"' ./common/drivers/Kconfig || sed -i '/endmenu/i\source "drivers/kernelsu/Kconfig"' ./common/drivers/Kconfig
+              else
+                echo "正在配置KernelSU Next（${{ github.event.inputs.ksun_hook }} 钩子，legacy）..."
+                curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/legacy/kernel/setup.sh" | bash -s legacy
+              fi
+              cd KernelSU-Next
+              rm -rf .git
+              # 版本号伪装为上游 dev 分支版本（与 inline/hybrid 完全一致）
+              KSU_VERSION=$(expr $(curl -sI "https://api.github.com/repos/pershoot/KernelSU-Next/commits?sha=dev&per_page=1" | grep -i "link:" | sed -n 's/.*page=\([0-9]*\)>; rel="last".*/\1/p') "+" 30000 2>/dev/null || echo 31400)
+              KSU_GIT_TAG=$(curl -sL "https://api.github.com/repos/KernelSU-Next/KernelSU-Next/tags" | grep -o '"name": *"[^"]*"' | head -n 1 | sed 's/"name": "//;s/"//')
+              KSU_GIT_TAG=${KSU_GIT_TAG:-v0.0.1}
+              echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
+              echo "ksuver=$KSU_VERSION" >> $GITHUB_OUTPUT
+              sed -i "s/KSU_VERSION_FALLBACK := 1/KSU_VERSION_FALLBACK := $KSU_VERSION/g" kernel/Kbuild
+              sed -i "s/KSU_VERSION_TAG_FALLBACK := v0.0.1/KSU_VERSION_TAG_FALLBACK := $KSU_GIT_TAG/g" kernel/Kbuild
+              # legacy 分支在 6.6 内核上的兼容修复（对 legacy+SUSFS fork 同样适用，均为幂等）
+              # 1) app_profile.c 缺少分号；2) vfs_unlink 在 6.6 需要增加 mnt_idmap 参数
+              sed -i 's/ret = -ENOMEM$/ret = -ENOMEM;/' kernel/policy/app_profile.c
+              sed -i 's/vfs_unlink(d_inode(path\.dentry->d_parent), path\.dentry, NULL);/vfs_unlink(mnt_idmap(path.mnt), d_inode(path.dentry->d_parent), path.dentry, NULL);/' kernel/policy/allowlist.c
+              grep -q "ret = -ENOMEM;" kernel/policy/app_profile.c || { echo "::error::legacy app_profile.c 修复失败"; exit 1; }
+              grep -q "mnt_idmap(path.mnt)" kernel/policy/allowlist.c || { echo "::error::legacy allowlist.c vfs_unlink 修复失败"; exit 1; }
+              # 3) sepolicy.h 缺少 ksu_dup_sepolicy/ksu_destroy_sepolicy 声明
+              # 4) 6.6 的 selinux_state 已无 ss 成员，改用 policy->latest_granting
+              grep -q "ksu_dup_sepolicy" kernel/selinux/sepolicy.h || perl -0pi -e 's{#include "ss/policydb\.h"\n}{#include "ss/policydb.h"\n\nstruct selinux_policy;\nstruct selinux_policy *ksu_dup_sepolicy(struct selinux_policy *old_pol);\nvoid ksu_destroy_sepolicy(struct selinux_policy *orig);\n}' kernel/selinux/sepolicy.h
+              perl -0777 -pi -e 's/\t#if defined\(KSU_COMPAT_USE_SELINUX_STATE\)\n\tu32 seqno = selinux_state\.ss \? \+\+selinux_state\.ss->latest_granting : 1;/\t#if defined(KSU_COMPAT_USE_SELINUX_STATE) \&\& LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)\n\tu32 seqno = selinux_state.ss ? ++selinux_state.ss->latest_granting : 1;\n\t#elif defined(KSU_COMPAT_USE_SELINUX_STATE)\n\tu32 seqno = selinux_state.policy ? ++selinux_state.policy->latest_granting : 1;/' kernel/selinux/rules.c
+              grep -q "ksu_destroy_sepolicy" kernel/selinux/sepolicy.h || { echo "::error::legacy sepolicy.h 修复失败"; exit 1; }
+              if grep -q "u32 seqno = selinux_state\.ss" kernel/selinux/rules.c; then
+                grep -q "u32 seqno = selinux_state.policy ? ++selinux_state.policy->latest_granting" kernel/selinux/rules.c || { echo "::error::legacy rules.c 修复失败"; exit 1; }
+              fi
+              # 5) 6.6 的 selinux_kernel_status_page 不再接收 selinux_state 参数
+              perl -pi -e 's/selinux_kernel_status_page\(&selinux_state\)/selinux_kernel_status_page()/' kernel/feature/selinux_hide.c
+              grep -q "selinux_kernel_status_page()" kernel/feature/selinux_hide.c || { echo "::error::legacy selinux_hide.c 修复失败"; exit 1; }
+              # 6) sepolicy.c 未定义 SELINUX_POLICY_INSTEAD_SELINUX_SS，导致 ksu_dup_sepolicy/ksu_destroy_sepolicy 被编译掉
+              grep -q "#define SELINUX_POLICY_INSTEAD_SELINUX_SS" kernel/selinux/sepolicy.c || perl -0pi -e 's{#include "compat/kernel_compat\.h" // Add check Huawei Device\n}{#include "compat/kernel_compat.h" // Add check Huawei Device\n\n#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)\n#define SELINUX_POLICY_INSTEAD_SELINUX_SS\n#endif\n}' kernel/selinux/sepolicy.c
+              # 7) symbol_resolver/patch_memory 仅在 syscall_table 模式加入，但 app_profile 始终引用
+              perl -ni -e 'print unless /^kernelsu-objs \+= (hook\/patch_memory|infra\/symbol_resolver)\.o$/' kernel/Kbuild
+              perl -pi -e 's{^kernelsu-objs \+= infra/su_mount_ns\.o$}{kernelsu-objs += infra/su_mount_ns.o\nkernelsu-objs += hook/patch_memory.o\nkernelsu-objs += infra/symbol_resolver.o}' kernel/Kbuild
+              grep -q "^kernelsu-objs += infra/symbol_resolver.o$" kernel/Kbuild || { echo "::error::legacy Kbuild 修复失败"; exit 1; }
+              # 8) 该厂商 6.6 内核的 LSM 钩子仍是旧签名（无 mnt_idmap/user_namespace 参数）
+              perl -0pi -e 's{#if LINUX_VERSION_CODE >= KERNEL_VERSION\(6, 3, 0\)\n(static )?int ksu_inode_rename}{#if 0\n$1int ksu_inode_rename}; s{#elif LINUX_VERSION_CODE >= KERNEL_VERSION\(5, 12, 0\)\n(static )?int ksu_inode_rename}{#elif 0\n$1int ksu_inode_rename}; s{#if LINUX_VERSION_CODE >= KERNEL_VERSION\(6, 3, 0\)\n(static )?int ksu_inode_permission}{#if 0\n$1int ksu_inode_permission}; s{#elif LINUX_VERSION_CODE >= KERNEL_VERSION\(5, 12, 0\)\n(static )?int ksu_inode_permission}{#elif 0\n$1int ksu_inode_permission}' kernel/hook/lsm_hooks.c
+              [[ $(grep -c "^#if 0$" kernel/hook/lsm_hooks.c) -ge 2 ]] || { echo "::error::legacy lsm_hooks.c 修复失败"; exit 1; }
+              # 9) legacy + SUSFS：oki v2.3.0 内核补丁（面向 KernelSU main）会引用一批 legacy 分支不存在的符号，
+              #    在此提供等价定义/空实现，否则 vmlinux 链接失败
+              if [[ "${{ github.event.inputs.susfs_enable }}" == "true" ]]; then
+                # 9.1 fake_status / initialize_fake_status 需对 security/selinux 可见
+                sed -i 's/^static struct page \*fake_status = NULL;/struct page *fake_status = NULL;/' kernel/feature/selinux_hide.c
+                sed -i 's/^static void initialize_fake_status(void)$/void initialize_fake_status(void)/' kernel/feature/selinux_hide.c
+                grep -q "^struct page \*fake_status = NULL;" kernel/feature/selinux_hide.c || { echo "::error::legacy susfs fake_status 修复失败"; exit 1; }
+                grep -q "^void initialize_fake_status(void)$" kernel/feature/selinux_hide.c || { echo "::error::legacy susfs initialize_fake_status 修复失败"; exit 1; }
+                # 9.2 补齐内核补丁引用的静态键/全局变量，以及两个 legacy 不需要的钩子
+                if ! grep -q "legacy + SUSFS v2.3.0 兼容层" kernel/feature/selinux_hide.c; then
+                  cat >> kernel/feature/selinux_hide.c <<'KSU_SUSFS_COMPAT'
+
+          /* ===== legacy + SUSFS v2.3.0 兼容层 ===== */
+          DEFINE_STATIC_KEY_FALSE(ksu_is_input_hook_enabled);
+          DEFINE_STATIC_KEY_FALSE(ksu_is_init_rc_hook_enabled);
+          DEFINE_STATIC_KEY_FALSE(fake_status_initialize_key);
+          bool ksu_selinux_hide_enabled __read_mostly = true;
+          bool ksu_selinux_hide_running __read_mostly = false;
+
+          /* main 分支在 execve 成功后安装 su fd；legacy 已在 execve 前完成，无需额外动作 */
+          int ksu_handle_post_execveat_sucompat(int *fd, struct filename **filename_ptr,
+          				      void *argv, void *envp, int *flags,
+          				      int *retval)
+          {
+          	return 0;
+          }
+
+          /* main 分支用于 init.rc 大小伪装；legacy 不支持该功能，保持原值 */
+          void ksu_handle_vfs_fstat(int fd, loff_t *kstat_size_ptr)
+          {
+          }
+          KSU_SUSFS_COMPAT
+                fi
+                # 9.3 selinux/rules.c：定义 backup_sepolicy，并在应用规则前备份原始策略
+                grep -q "^struct selinux_policy \*backup_sepolicy;" kernel/selinux/rules.c || perl -0pi -e 's/#define ALL NULL\n/#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)\nstruct selinux_policy *backup_sepolicy;\n#endif\n\n#define ALL NULL\n/' kernel/selinux/rules.c
+                if ! grep -q "backup_sepolicy = bp;" kernel/selinux/rules.c; then
+                  perl -0pi -e 's{\tmutex_lock\(&selinux_state\.policy_mutex\);\n\tpol = ksu_dup_sepolicy\(rcu_dereference_protected\(old_pol, lockdep_is_held\(&selinux_state\.policy_mutex\)\)\);}{\tmutex_lock(&selinux_state.policy_mutex);\n\tif (!backup_sepolicy) {\n\t\textern bool ksu_selinux_hide_running;\n\t\tstruct selinux_policy *bp = ksu_dup_sepolicy(rcu_dereference_protected(old_pol, lockdep_is_held(&selinux_state.policy_mutex)));\n\t\tif (bp) {\n\t\t\tbp->sidtab = kzalloc(sizeof(*bp->sidtab), GFP_KERNEL);\n\t\t\tif (bp->sidtab && !policydb_load_isids(&bp->policydb, bp->sidtab)) {\n\t\t\t\tbackup_sepolicy = bp;\n\t\t\t\tksu_selinux_hide_running = true;\n\t\t\t} else {\n\t\t\t\tkfree(bp->sidtab);\n\t\t\t\tksu_destroy_sepolicy(bp);\n\t\t\t}\n\t\t}\n\t}\n\tpol = ksu_dup_sepolicy(rcu_dereference_protected(old_pol, lockdep_is_held(&selinux_state.policy_mutex)));}' kernel/selinux/rules.c
+                fi
+                grep -q "backup_sepolicy = bp;" kernel/selinux/rules.c || { echo "::error::legacy susfs backup_sepolicy 修复失败"; exit 1; }
+                grep -q "def ksu_handle_post_execveat_sucompat\|int ksu_handle_post_execveat_sucompat" kernel/feature/selinux_hide.c || { echo "::error::legacy susfs 兼容层写入失败"; exit 1; }
+              fi
             fi
-            KSU_VERSION=$((30000 + KSU_GIT_VERSION))
-            rm -rf .git
-            echo "KernelSU Next 版本: $KSU_VERSION (base=${KSU_BASE_BRANCH}, commits=${KSU_GIT_VERSION})"
-            echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
-            echo "ksuver=$KSU_VERSION" >> $GITHUB_OUTPUT
-            sed -i "s/KSU_VERSION_FALLBACK := 1/KSU_VERSION_FALLBACK := $KSU_VERSION/g" kernel/Kbuild
-            KSU_GIT_TAG=$(curl -fsSL -H "Authorization: Bearer ${{ github.token }}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/KernelSU-Next/KernelSU-Next/tags" 2>/dev/null | grep -o '"name": *"[^"]*"' | head -n 1 | sed 's/"name": "//;s/"//' || true)
-            KSU_GIT_TAG=${KSU_GIT_TAG:-v0.0.1}
-            sed -i "s/KSU_VERSION_TAG_FALLBACK := v0.0.1/KSU_VERSION_TAG_FALLBACK := $KSU_GIT_TAG/g" kernel/Kbuild
             #为KernelSU Next添加WildKSU管理器支持
             cd ../common/drivers/kernelsu
             wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/apk_sign.patch
@@ -433,52 +499,33 @@ jobs:
             echo "已选择无内置KernelSU模式，跳过KernelSU配置..."
           fi
 
-      - name: 安装 Kotlin (SUSFS 兼容脚本)
-        if: inputs.susfs_enable
-        run: |
-          KOTLIN_VERSION="2.4.10"
-          echo "安装 Kotlin ${KOTLIN_VERSION}..."
-          curl -sL "https://github.com/JetBrains/kotlin/releases/download/v${KOTLIN_VERSION}/kotlin-compiler-${KOTLIN_VERSION}.zip" -o "$RUNNER_TEMP/kotlinc.zip"
-          unzip -q "$RUNNER_TEMP/kotlinc.zip" -d "$HOME"
-          echo "$HOME/kotlinc/bin" >> "$GITHUB_PATH"
-          "$HOME/kotlinc/bin/kotlin" -version
-
       - name: 应用 KernelSU & SUSFS 补丁
         if: inputs.susfs_enable
         run: |
           cd kernel_workspace
-          # SusfsCompat.kts 依赖 KMI/SUBLEVEL 判断需要修复的区间
-          export KMI="${ANDROID_VERSION}-${KERNEL_VERSION}"
-          export SUBLEVEL=$(awk '/^SUBLEVEL =/{print $3}' ./common/Makefile 2>/dev/null || true)
-          [ -n "$SUBLEVEL" ] || export SUBLEVEL="${SUB_VERSION%%_*}"
-          echo "SUSFS 兼容脚本环境: KMI=$KMI SUBLEVEL=$SUBLEVEL"
           if [[ ${{ github.event.inputs.ksu_type }} != "none" && ${{ github.event.inputs.ksu_type }} != "midori" ]]; then
-            echo "正在添加上游 susfs 补丁 (simonpunk/susfs4ksu)..."
-            rm -rf susfs4ksu
-            if ! git clone --depth=1 -b gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }} https://gitlab.com/simonpunk/susfs4ksu.git susfs4ksu; then
-              echo "::warning::GitLab 上游克隆失败，回退到 GitHub 镜像 guruji-byte/susfs4ksu"
-              rm -rf susfs4ksu
-              git clone --depth=1 -b gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }} https://github.com/guruji-byte/susfs4ksu.git susfs4ksu
-            fi
+            echo "正在添加susfs补丁..."
+            git clone --depth=1 https://github.com/cctv18/susfs4oki.git susfs4ksu -b oki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}
             wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/69_hide_stuff.patch -O ./common/69_hide_stuff.patch
             cp ./susfs4ksu/kernel_patches/50_add_susfs_in_gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch ./common/
             cp ./susfs4ksu/kernel_patches/fs/* ./common/fs/
             cp ./susfs4ksu/kernel_patches/include/linux/* ./common/include/linux/
-            # 上游 susfs_def.h 只包含 bits/string，需补上线程标志与 cred 头
+            # v2.3.0 的 susfs_def.h 只包含 bits/string，需补上线程标志与 cred 头
             if [[ -f ./common/include/linux/susfs_def.h ]]; then
               sed -i '0,/#include <linux\/string.h>/s//#include <linux\/string.h>\n#include <linux\/sched.h>\n#include <linux\/thread_info.h>\n#include <linux\/cred.h>/' ./common/include/linux/susfs_def.h
             fi
             cd ./common
-            kotlin "$GITHUB_WORKSPACE/other_patch/susfs/SusfsCompat.kts" apply "$PWD" || echo "::warning::SusfsCompat apply 失败"
-            kotlin "$GITHUB_WORKSPACE/other_patch/susfs/SusfsContext.kts" "$PWD" "$PWD/50_add_susfs_in_gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch" || echo "::warning::SusfsContext 失败"
             patch -p1 -F 3 < 50_add_susfs_in_gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch || true
-            # 上游 kallsyms 补丁漏了 p 的声明，补上后再继续
-            patch -p1 -N -F 3 --forward < "$GITHUB_WORKSPACE/other_patch/susfs/upstream_kallsyms_fix.patch" \
-              && echo "kallsyms 符号隐藏声明修复完成" \
-              || echo "::warning::kallsyms 符号隐藏声明修复未应用"
-            kotlin "$GITHUB_WORKSPACE/other_patch/susfs/SusfsCompat.kts" postfix "$PWD" || echo "::warning::SusfsCompat postfix 失败"
-            kotlin "$GITHUB_WORKSPACE/other_patch/susfs/SusfsCompat.kts" revert "$PWD" || echo "::warning::SusfsCompat revert 失败"
             patch -p1 -N -F 3 < 69_hide_stuff.patch || true
+            if [[ ${{ github.event.inputs.ksu_type }} == "ksunext" && ( ${{ github.event.inputs.ksun_hook }} == "manual" || ${{ github.event.inputs.ksun_hook }} == "kprobes" || ${{ github.event.inputs.ksun_hook }} == "syscall_table" ) ]]; then
+              echo "正在适配 legacy 分支的 sucompat/SUSFS 钩子类型..."
+              # legacy 分支用 bool 表示 su_compat 开关，内核补丁按 static_key 处理会读越界
+              sed -i 's/extern struct static_key_true ksu_su_compat_enabled;/extern bool ksu_su_compat_enabled;/' fs/exec.c fs/open.c fs/stat.c
+              sed -i 's/static_branch_likely(&ksu_su_compat_enabled)/ksu_su_compat_enabled/g' fs/exec.c fs/open.c fs/stat.c
+              # legacy 分支未使用 input/init.rc 静态键，统一定义为关闭，避免 kprobes 下每次 read 都走钩子
+              sed -i 's/extern struct static_key_true ksu_is_input_hook_enabled;/extern struct static_key_false ksu_is_input_hook_enabled;/' drivers/input/input.c
+              sed -i 's/extern struct static_key_true ksu_is_init_rc_hook_enabled;/extern struct static_key_false ksu_is_init_rc_hook_enabled;/' fs/read_write.c fs/stat.c
+            fi
             cd ..
           elif [[ ${{ github.event.inputs.ksu_type }} == "midori" ]]; then
             echo "正在应用 De-inlined SUSFS (midori xx)..."
@@ -489,26 +536,9 @@ jobs:
             wget -q https://raw.githubusercontent.com/midori01/gki_ksu_workflow/main/.github/scripts/susfs_deinlined.sh -O "$RUNNER_TEMP/susfs_deinlined.sh"
             bash "$RUNNER_TEMP/susfs_deinlined.sh" ./susfs4ksu/kernel_patches/50_add_susfs_in_gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch "$RUNNER_TEMP/deinlined.patch"
             cd ./common
-            kotlin "$GITHUB_WORKSPACE/other_patch/susfs/SusfsContext.kts" "$PWD" "$RUNNER_TEMP/deinlined.patch" || echo "::warning::SusfsContext 失败"
             patch -p1 -F 3 < "$RUNNER_TEMP/deinlined.patch"
           else
             echo "已选择无内置KernelSU模式，跳过susfs配置..."
-          fi
-          if [[ "${{ github.event.inputs.ksu_type }}" != "none" && "${{ github.event.inputs.ksu_type }}" != "midori" ]]; then
-            echo "正在应用 SUSFS 开销/功耗优化补丁..."
-            cd "$GITHUB_WORKSPACE/kernel_workspace/common"
-            patch -p1 -N -F 3 --forward < "$GITHUB_WORKSPACE/other_patch/susfs_power/susfs_power_optimize.patch" \
-              && echo "SUSFS 功耗优化补丁应用完成" \
-              || echo "::warning::SUSFS 功耗优化补丁未完全应用(上下文不匹配)"
-            cd "$GITHUB_WORKSPACE/kernel_workspace"
-          fi
-          if [[ "${{ github.event.inputs.hide_adb_jdwp }}" == "true" && "${{ github.event.inputs.ksu_type }}" != "none" ]]; then
-            echo "正在应用 hide_adb_jdwp_sockets 补丁..."
-            cd "$GITHUB_WORKSPACE/kernel_workspace/common"
-            patch -p1 -N -F 3 --forward < "$GITHUB_WORKSPACE/other_patch/hide_adb_jdwp_sockets/hide_adb_jdwp_sockets.patch" \
-              && echo "hide_adb_jdwp_sockets 应用完成" \
-              || echo "::warning::hide_adb_jdwp_sockets 未完全应用(可能已应用或上下文不匹配)"
-            cd "$GITHUB_WORKSPACE/kernel_workspace"
           fi
           if [[ ${{ github.event.inputs.ksu_type }} == "ksu" ]]; then
             echo "正在为原版 KernelSU (tiann/KernelSU)添加补丁..."
@@ -610,6 +640,21 @@ jobs:
             # (默认 choice 是 Tracepoint; 未开启时管理器会显示 Tracepoint Syscall Redirect)
             echo "CONFIG_KSU_HOOK_SUSFS_INLINE=y" >> ./common/arch/arm64/configs/gki_defconfig
           fi
+          if [[ ${{ github.event.inputs.ksu_type }} == "ksunext" ]]; then
+            case "${{ github.event.inputs.ksun_hook }}" in
+              manual)
+                echo "CONFIG_KSU_MANUAL_HOOK=y" >> ./common/arch/arm64/configs/gki_defconfig
+                ;;
+              kprobes)
+                echo "# CONFIG_KSU_MANUAL_HOOK is not set" >> ./common/arch/arm64/configs/gki_defconfig
+                echo "CONFIG_KSU_KPROBES_HOOK=y" >> ./common/arch/arm64/configs/gki_defconfig
+                ;;
+              syscall_table)
+                echo "# CONFIG_KSU_MANUAL_HOOK is not set" >> ./common/arch/arm64/configs/gki_defconfig
+                echo "CONFIG_KSU_SYSCALL_TABLE_HOOK=y" >> ./common/arch/arm64/configs/gki_defconfig
+                ;;
+            esac
+          fi
           if [[ "${{ github.event.inputs.susfs_enable }}" == "false" ]]; then
             echo "CONFIG_KSU_SUSFS=n" >> ./common/arch/arm64/configs/gki_defconfig
           fi
@@ -628,7 +673,7 @@ jobs:
           #禁用 defconfig 检查
           sed -i 's/check_defconfig//' ./common/build.config.gki
           # KernelSU Next (dev-susfs) 与 FinaSU 的 preinit 功能需要 usr/include 下的 UAPI 头文件
-          if [[ ${{ github.event.inputs.ksu_type }} == "ksunext" || ${{ github.event.inputs.ksu_type }} == "finasu" ]]; then
+          if [[ ( ${{ github.event.inputs.ksu_type }} == "ksunext" && ( ${{ github.event.inputs.ksun_hook }} == "inline" || ${{ github.event.inputs.ksun_hook }} == "hybrid" ) ) || ${{ github.event.inputs.ksu_type }} == "finasu" ]]; then
             echo "CONFIG_HEADERS_INSTALL=y" >> ./common/arch/arm64/configs/gki_defconfig
           else
             #跳过将uapi标准头安装到 usr/include 目录的不必要操作，节省编译时间
@@ -801,6 +846,7 @@ jobs:
             echo "CONFIG_ZSMALLOC=y" >> ./common/arch/arm64/configs/gki_defconfig
             echo "# CONFIG_ZRAM is not set" >> ./common/arch/arm64/configs/gki_defconfig
             echo "# CONFIG_ZSWAP is not set" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_ZMS=y" >> ./common/arch/arm64/configs/gki_defconfig
           fi
 
       - name: 启用Re-Kernel支持
@@ -862,20 +908,6 @@ jobs:
               ;;
           esac
           grep -E "^CONFIG_ZRAM_DEF_COMP" "$DEF" | tail -3
-
-      - name: 应用 FakeConfig（隐藏 /proc/config.gz 中的敏感配置项）
-        run: |
-          cd kernel_workspace/common
-          export CONFIG_FILE="$PWD/arch/arm64/configs/gki_defconfig"
-          export MAKEFILE="$PWD/kernel/Makefile"
-          source "$GITHUB_WORKSPACE/other_patch/fake_config/defconfig_utils.sh"
-          trap 'kcfg_inject_fake' EXIT
-          echo "隐藏以下配置项在 /proc/config.gz 中的可见性："
-          while IFS= read -r line; do
-            [ -n "$line" ] || continue
-            kcfg_set_hidden "$line"
-            echo "  ${line%%=*} -> not set"
-          done < <(grep -E '^CONFIG_(KSU|KSU_SUSFS[A-Z0-9_]*|KPM)=' "$CONFIG_FILE" || true)
 
       - name: 应用 ThinLTO / AutoFDO 编译优化
         if: inputs.lto_fdo != 'none'
