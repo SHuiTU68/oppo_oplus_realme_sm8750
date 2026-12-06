@@ -58,7 +58,7 @@ on:
           - 'midori'
           - 'none'
       ksun_hook:
-        description: 'KernelSU Next钩子模式(inline/hybrid, 均使用 dev-susfs 分支；SUSFS 构建实际均为 SUSFS 内联，Hybrid 仅为内核能力标签，仅ksunext生效)'
+        description: 'KernelSU Next钩子模式(inline/hybrid, 均使用 dev-susfs 分支；inline 使管理器显示 Inline，hybrid 显示 Hybrid，实际均为 SUSFS 内联，仅ksunext生效)'
         required: true
         type: choice
         default: 'inline'
@@ -331,6 +331,11 @@ jobs:
             echo "正在配置KernelSU Next（${{ github.event.inputs.ksun_hook }} 钩子，dev-susfs）..."
             curl -LSs "https://raw.githubusercontent.com/pershoot/KernelSU-Next/refs/heads/dev-susfs/kernel/setup.sh" | bash -s dev-susfs
             cd KernelSU-Next
+            # inline 选项实际就是 SUSFS 内联钩子，让管理器显示与实现一致（hybrid 保留原 Hybrid 标签）
+            if [[ "${{ github.event.inputs.ksun_hook }}" == "inline" ]]; then
+              sed -i 's/"Hybrid"/"Inline"/' kernel/supercall/dispatch.c
+              echo "已将 KernelSU Next 管理器 Hook 模式显示改为 Inline"
+            fi
             # 版本号跟随上游 KernelSU-Next dev 分支（必须在删除 .git 前完成）：
             #   优先用 GitHub API 读取上游 dev 的提交总数（当前 33758 = 30000 + 3758）；
             #   API 不可用时回落到 fork 内已同步的 origin/dev 提交数；
