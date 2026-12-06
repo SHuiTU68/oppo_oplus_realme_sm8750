@@ -15,14 +15,14 @@ monitor=1
 interval=300
 mglru=1
 limit_mb=0
-swapfile_enable=1
+swapfile_enable=0
 swapfile_mb=512
 CFG
 
 # 旧版配置没有 limit_mb 时补一行，避免升级后 WebUI 输入框为空。
 [ -f /data/adb/memcomp/config ] && ! grep -q '^limit_mb=' /data/adb/memcomp/config && echo 'limit_mb=0' >> /data/adb/memcomp/config
-# 旧版没有 swapfile 配置时补上：默认开启 512MB，轻度冷页回写。
-[ -f /data/adb/memcomp/config ] && ! grep -q '^swapfile_enable=' /data/adb/memcomp/config && echo 'swapfile_enable=1' >> /data/adb/memcomp/config
+# 旧版没有 swapfile 配置时补上：默认关闭，避免模块创建的 swapfile 触发 memcomp swapcache 崩溃。
+[ -f /data/adb/memcomp/config ] && ! grep -q '^swapfile_enable=' /data/adb/memcomp/config && echo 'swapfile_enable=0' >> /data/adb/memcomp/config
 [ -f /data/adb/memcomp/config ] && ! grep -q '^swapfile_mb=' /data/adb/memcomp/config && echo 'swapfile_mb=512' >> /data/adb/memcomp/config
 
 for cmd in dd mkswap swapon swapoff; do

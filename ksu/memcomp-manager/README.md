@@ -6,7 +6,7 @@
 
 - **压缩算法热切换**：读取 `/sys/kernel/mm/memcomp/compressor`，按配置切换 zstd/lz4。
 - **压缩池上限**：通过内核 `limit_mb`（MiB，0=不限）限制 zsmalloc 压缩池占用；超限后新压缩分配返回 `-ENOSPC`，由上层回退。WebUI 可查看池占用/上限并保存。
-- **轻度冷页回写**：模块创建 512MB `/data/adb/memcomp/swapfile` 并 `swapon`，配合内核 lightwb 补丁（`a8ffbad` 及之后）在 kswapd 回收时把 memcomp 冷压缩页写到 swap，降低压缩池占用与厂商 FastClear 触发概率。默认开启，可设 `swapfile_enable=0` 关闭。
+- **轻度冷页回写**：模块创建 512MB `/data/adb/memcomp/swapfile` 并 `swapon`，配合内核 lightwb 补丁（`a8ffbad` 及之后）在 kswapd 回收时把 memcomp 冷压缩页写到 swap，降低压缩池占用与厂商 FastClear 触发概率。默认关闭（v1.9 起），需要时设 `swapfile_enable=1` 开启；模块创建的 swapfile 在 hddc2 上曾触发 memcomp swapcache 崩溃，未修复前不建议默认开启。
 - **状态监控**：周期性记录 memcomp `stat` 与压缩比，日志轮转。
 - **OSense 兼容（NoMount 注入）**：安装时把当前 stock `sys_osense_memory_config.xml` 复制到模块的 `system/my_stock/...`，只把 `swap`、`dynaZramConfig`、`cMemConfig` 三个开关改成 `false`；由 NoMount 元模块在开机时注入，本模块不再 bind mount。
 - **MGLRU 保活**：若 `/sys/kernel/mm/lru_gen/enabled` 的 CORE 位被厂商脚本关闭，写回 `y`；开机与监控循环各检查一次。
@@ -33,7 +33,7 @@ monitor=1
 interval=300
 mglru=1
 limit_mb=0
-swapfile_enable=1
+swapfile_enable=0
 swapfile_mb=512
 ```
 
@@ -57,7 +57,7 @@ memcomp 内核自带 writeback，但默认只在压缩池“条目数 ≥66.7%�
 
 模块只负责提供一个小的 swap 承接点：
 
-1. `customize.sh` 默认 `swapfile_enable=1`、`swapfile_mb=512`；
+1. `customize.sh` 默认 `swapfile_enable=0`、`swapfile_mb=512`（v1.9 起因 hddc2 swapcache 崩溃改为默认关闭）；
 2. `post-fs-data.sh` 在开机时创建/校验 `/data/adb/memcomp/swapfile`、`mkswap`、`swapon`；
 3. `service.sh` 每轮检查 swap 是否还在（例如被厂商 swapoff），在则重新 `swapon`；
 4. `uninstall.sh` 卸载时 `swapoff` 并删除该文件。
