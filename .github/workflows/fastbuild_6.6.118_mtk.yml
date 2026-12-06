@@ -81,6 +81,11 @@ on:
         required: true
         type: boolean
         default: 'true'
+      hide_adb_jdwp:
+        description: '是否隐藏 adbd/JDWP unix socket(依赖 susfs，需 susfs_enable=true；默认关闭)'
+        required: true
+        type: boolean
+        default: 'false'
       kpm_enable:
         description: '是否开启kpm(使用KpatchNext独立实现kpm(支持任意KSU/面具环境); 不需要可保持默认关闭)'
         required: true
@@ -423,10 +428,25 @@ jobs:
             echo "已选择无内置KernelSU模式，跳过KernelSU配置..."
           fi
 
+      - name: 安装 Kotlin (SUSFS 兼容脚本)
+        if: inputs.susfs_enable
+        run: |
+          KOTLIN_VERSION="2.4.10"
+          echo "安装 Kotlin ${KOTLIN_VERSION}..."
+          curl -sL "https://github.com/JetBrains/kotlin/releases/download/v${KOTLIN_VERSION}/kotlin-compiler-${KOTLIN_VERSION}.zip" -o "$RUNNER_TEMP/kotlinc.zip"
+          unzip -q "$RUNNER_TEMP/kotlinc.zip" -d "$HOME"
+          echo "$HOME/kotlinc/bin" >> "$GITHUB_PATH"
+          "$HOME/kotlinc/bin/kotlin" -version
+
       - name: 应用 KernelSU & SUSFS 补丁
         if: inputs.susfs_enable
         run: |
           cd kernel_workspace
+          # SusfsCompat.kts 依赖 KMI/SUBLEVEL 判断需要修复的区间
+          export KMI="${ANDROID_VERSION}-${KERNEL_VERSION}"
+          export SUBLEVEL=$(awk '/^SUBLEVEL =/{print $3}' ./common/Makefile 2>/dev/null || true)
+          [ -n "$SUBLEVEL" ] || export SUBLEVEL="${SUB_VERSION%%_*}"
+          echo "SUSFS 兼容脚本环境: KMI=$KMI SUBLEVEL=$SUBLEVEL"
           if [[ ${{ github.event.inputs.ksu_type }} != "none" && ${{ github.event.inputs.ksu_type }} != "midori" ]]; then
             echo "正在添加susfs补丁..."
             git clone --depth=1 https://github.com/cctv18/susfs4oki.git susfs4ksu -b oki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}
@@ -439,7 +459,11 @@ jobs:
               sed -i '0,/#include <linux\/string.h>/s//#include <linux\/string.h>\n#include <linux\/sched.h>\n#include <linux\/thread_info.h>\n#include <linux\/cred.h>/' ./common/include/linux/susfs_def.h
             fi
             cd ./common
+            kotlin "$GITHUB_WORKSPACE/other_patch/susfs/SusfsCompat.kts" apply "$PWD" || echo "::warning::SusfsCompat apply 失败"
+            kotlin "$GITHUB_WORKSPACE/other_patch/susfs/SusfsContext.kts" "$PWD" "$PWD/50_add_susfs_in_gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch" || echo "::warning::SusfsContext 失败"
             patch -p1 -F 3 < 50_add_susfs_in_gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch || true
+            kotlin "$GITHUB_WORKSPACE/other_patch/susfs/SusfsCompat.kts" postfix "$PWD" || echo "::warning::SusfsCompat postfix 失败"
+            kotlin "$GITHUB_WORKSPACE/other_patch/susfs/SusfsCompat.kts" revert "$PWD" || echo "::warning::SusfsCompat revert 失败"
             patch -p1 -N -F 3 < 69_hide_stuff.patch || true
             cd ..
           elif [[ ${{ github.event.inputs.ksu_type }} == "midori" ]]; then
@@ -451,9 +475,18 @@ jobs:
             wget -q https://raw.githubusercontent.com/midori01/gki_ksu_workflow/main/.github/scripts/susfs_deinlined.sh -O "$RUNNER_TEMP/susfs_deinlined.sh"
             bash "$RUNNER_TEMP/susfs_deinlined.sh" ./susfs4ksu/kernel_patches/50_add_susfs_in_gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch "$RUNNER_TEMP/deinlined.patch"
             cd ./common
+            kotlin "$GITHUB_WORKSPACE/other_patch/susfs/SusfsContext.kts" "$PWD" "$RUNNER_TEMP/deinlined.patch" || echo "::warning::SusfsContext 失败"
             patch -p1 -F 3 < "$RUNNER_TEMP/deinlined.patch"
           else
             echo "已选择无内置KernelSU模式，跳过susfs配置..."
+          fi
+          if [[ "${{ github.event.inputs.hide_adb_jdwp }}" == "true" && "${{ github.event.inputs.ksu_type }}" != "none" ]]; then
+            echo "正在应用 hide_adb_jdwp_sockets 补丁..."
+            cd "$GITHUB_WORKSPACE/kernel_workspace/common"
+            patch -p1 -N -F 3 --forward < "$GITHUB_WORKSPACE/other_patch/hide_adb_jdwp_sockets/hide_adb_jdwp_sockets.patch" \
+              && echo "hide_adb_jdwp_sockets 应用完成" \
+              || echo "::warning::hide_adb_jdwp_sockets 未完全应用(可能已应用或上下文不匹配)"
+            cd "$GITHUB_WORKSPACE/kernel_workspace"
           fi
           if [[ ${{ github.event.inputs.ksu_type }} == "ksu" ]]; then
             echo "正在为原版 KernelSU (tiann/KernelSU)添加补丁..."
@@ -807,6 +840,20 @@ jobs:
               ;;
           esac
           grep -E "^CONFIG_ZRAM_DEF_COMP" "$DEF" | tail -3
+
+      - name: 应用 FakeConfig（隐藏 /proc/config.gz 中的敏感配置项）
+        run: |
+          cd kernel_workspace/common
+          export CONFIG_FILE="$PWD/arch/arm64/configs/gki_defconfig"
+          export MAKEFILE="$PWD/kernel/Makefile"
+          source "$GITHUB_WORKSPACE/other_patch/fake_config/defconfig_utils.sh"
+          trap 'kcfg_inject_fake' EXIT
+          echo "隐藏以下配置项在 /proc/config.gz 中的可见性："
+          while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            kcfg_set_hidden "$line"
+            echo "  ${line%%=*} -> not set"
+          done < <(grep -E '^CONFIG_(KSU|KSU_SUSFS[A-Z0-9_]*|KPM)=' "$CONFIG_FILE" || true)
 
       - name: 应用 ThinLTO / AutoFDO 编译优化
         if: inputs.lto_fdo != 'none'
