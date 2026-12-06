@@ -480,6 +480,14 @@ jobs:
           else
             echo "已选择无内置KernelSU模式，跳过susfs配置..."
           fi
+          if [[ "${{ github.event.inputs.ksu_type }}" != "none" && "${{ github.event.inputs.ksu_type }}" != "midori" ]]; then
+            echo "正在应用 SUSFS 开销/功耗优化补丁..."
+            cd "$GITHUB_WORKSPACE/kernel_workspace/common"
+            patch -p1 -N -F 3 --forward < "$GITHUB_WORKSPACE/other_patch/susfs_power/susfs_power_optimize.patch" \
+              && echo "SUSFS 功耗优化补丁应用完成" \
+              || echo "::warning::SUSFS 功耗优化补丁未完全应用(上下文不匹配)"
+            cd "$GITHUB_WORKSPACE/kernel_workspace"
+          fi
           if [[ "${{ github.event.inputs.hide_adb_jdwp }}" == "true" && "${{ github.event.inputs.ksu_type }}" != "none" ]]; then
             echo "正在应用 hide_adb_jdwp_sockets 补丁..."
             cd "$GITHUB_WORKSPACE/kernel_workspace/common"

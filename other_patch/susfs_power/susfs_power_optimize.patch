@@ -1,0 +1,140 @@
+--- a/fs/susfs.c
++++ b/fs/susfs.c
+@@ -37,11 +37,11 @@
+ extern struct vfsmount *susfs_get_non_sus_vfsmnt_from_vfsmnt(struct vfsmount *vfsmnt);
+ 
+ #ifdef CONFIG_KSU_SUSFS_ENABLE_LOG
+-DEFINE_STATIC_KEY_TRUE(susfs_is_log_enabled);
+-#define SUSFS_LOGI(fmt, ...) if (static_branch_likely(&susfs_is_log_enabled)) pr_info("susfs:[%u][%d][%s] " fmt, current_uid().val, current->pid, __func__, ##__VA_ARGS__)
+-#define SUSFS_LOGE(fmt, ...) if (static_branch_likely(&susfs_is_log_enabled)) pr_err("susfs:[%u][%d][%s]" fmt, current_uid().val, current->pid, __func__, ##__VA_ARGS__)
+-#define SUSFS_LOGI_RL(fmt, ...) if (static_branch_likely(&susfs_is_log_enabled)) pr_info_ratelimited("susfs:[%u][%d][%s] " fmt, current_uid().val, current->pid, __func__, ##__VA_ARGS__)
+-#define SUSFS_LOGE_RL(fmt, ...) if (static_branch_likely(&susfs_is_log_enabled)) pr_err_ratelimited("susfs:[%u][%d][%s]" fmt, current_uid().val, current->pid, __func__, ##__VA_ARGS__)
++DEFINE_STATIC_KEY_FALSE(susfs_is_log_enabled);
++#define SUSFS_LOGI(fmt, ...) if (static_branch_unlikely(&susfs_is_log_enabled)) pr_info("susfs:[%u][%d][%s] " fmt, current_uid().val, current->pid, __func__, ##__VA_ARGS__)
++#define SUSFS_LOGE(fmt, ...) if (static_branch_unlikely(&susfs_is_log_enabled)) pr_err("susfs:[%u][%d][%s]" fmt, current_uid().val, current->pid, __func__, ##__VA_ARGS__)
++#define SUSFS_LOGI_RL(fmt, ...) if (static_branch_unlikely(&susfs_is_log_enabled)) pr_info_ratelimited("susfs:[%u][%d][%s] " fmt, current_uid().val, current->pid, __func__, ##__VA_ARGS__)
++#define SUSFS_LOGE_RL(fmt, ...) if (static_branch_unlikely(&susfs_is_log_enabled)) pr_err_ratelimited("susfs:[%u][%d][%s]" fmt, current_uid().val, current->pid, __func__, ##__VA_ARGS__)
+ #else
+ #define SUSFS_LOGI(fmt, ...) 
+ #define SUSFS_LOGE(fmt, ...) 
+@@ -363,9 +363,15 @@
+ 
+ __attribute__((hot)) bool susfs_is_inode_sus_path(struct inode *inode)
+ {
+-	uid_t uid = current_uid().val % 100000;
++	uid_t raw_uid = current_uid().val;
++	uid_t uid;
+ 	struct fuse_inode *fi = NULL;
+ 
++	/* Fast path: kernel threads / system uids never hide sus paths. */
++	if (raw_uid < 10000)
++		return false;
++
++	uid = raw_uid % 100000;
+ 	if (uid < 10000) {
+ 		return false;
+ 	}
+@@ -415,6 +421,7 @@
+ };
+ 
+ static struct susfs_sus_path_uid_filter_bitmap __rcu *sus_path_uid_filter_bitmap;
++DEFINE_STATIC_KEY_FALSE(susfs_sus_path_uid_filter_enabled);
+ static DEFINE_MUTEX(susfs_mutex_lock_sus_path_uid_filter);
+ /*
+  * The app package names of the apps that are currently allowed to see
+@@ -686,6 +693,8 @@
+ 	mutex_lock(&susfs_mutex_lock_sus_path_uid_filter);
+ 	old_bitmap = rcu_dereference_protected(sus_path_uid_filter_bitmap, lockdep_is_held(&susfs_mutex_lock_sus_path_uid_filter));
+ 	rcu_assign_pointer(sus_path_uid_filter_bitmap, new_bitmap);
++	if (!static_key_enabled(&susfs_sus_path_uid_filter_enabled))
++		static_branch_enable(&susfs_sus_path_uid_filter_enabled);
+ 	new_bitmap = NULL;
+ 	kvfree(susfs_sus_path_app_strings);
+ 	susfs_sus_path_app_strings = new_app_strings;
+@@ -765,6 +774,8 @@
+ 	mutex_lock(&susfs_mutex_lock_sus_path_uid_filter);
+ 	old_bitmap = rcu_dereference_protected(sus_path_uid_filter_bitmap, lockdep_is_held(&susfs_mutex_lock_sus_path_uid_filter));
+ 	rcu_assign_pointer(sus_path_uid_filter_bitmap, new_bitmap);
++	if (!static_key_enabled(&susfs_sus_path_uid_filter_enabled))
++		static_branch_enable(&susfs_sus_path_uid_filter_enabled);
+ 	new_bitmap = NULL;
+ 	mutex_unlock(&susfs_mutex_lock_sus_path_uid_filter);
+ 	synchronize_rcu();
+@@ -815,6 +826,10 @@
+ 		uid > SUSFS_UID_FILTER_MAX_UID)
+ 		return false;
+ 
++	/* No uid filter configured: skip the RCU/bitmap lookup entirely. */
++	if (!static_branch_unlikely(&susfs_sus_path_uid_filter_enabled))
++		return false;
++
+ 	rcu_read_lock();
+ 	bitmap = rcu_dereference(sus_path_uid_filter_bitmap);
+ 	if (likely(bitmap)) {
+--- a/include/linux/susfs_def.h
++++ b/include/linux/susfs_def.h
+@@ -112,7 +112,11 @@
+ }
+ 
+ static inline bool susfs_is_current_app_uid(void) {
+-	return ((current_uid().val % 100000) >= 10000);
++	unsigned int uid = current_uid().val;
++
++	if (uid < 10000)
++		return false;
++	return (uid % 100000) >= 10000;
+ }
+ 
+ static inline bool susfs_is_current_proc_umounted(void) {
+--- a/fs/readdir.c
++++ b/fs/readdir.c
+@@ -208,6 +208,9 @@
+ 		return false;
+ 	}
+ #ifdef CONFIG_KSU_SUSFS_SUS_PATH
++	if (!susfs_is_current_app_uid()) {
++		goto orig_flow;
++	}
+ 	inode = ilookup(buf->sb, ino);
+ 	if (!inode) {
+ 		goto orig_flow;
+@@ -317,6 +320,9 @@
+ 		return false;
+ 
+ #ifdef CONFIG_KSU_SUSFS_SUS_PATH
++	if (!susfs_is_current_app_uid()) {
++		goto orig_flow;
++	}
+ 	inode = ilookup(buf->sb, ino);
+ 	if (!inode) {
+ 		goto orig_flow;
+@@ -422,6 +428,9 @@
+ 		return false;
+ 
+ #ifdef CONFIG_KSU_SUSFS_SUS_PATH
++	if (!susfs_is_current_app_uid()) {
++		goto orig_flow;
++	}
+ 	inode = ilookup(buf->sb, ino);
+ 	if (!inode) {
+ 		goto orig_flow;
+@@ -534,6 +543,9 @@
+ 		return false;
+ 	}
+ #ifdef CONFIG_KSU_SUSFS_SUS_PATH
++	if (!susfs_is_current_app_uid()) {
++		goto orig_flow;
++	}
+ 	inode = ilookup(buf->sb, ino);
+ 	if (!inode) {
+ 		goto orig_flow;
+@@ -636,6 +648,9 @@
+ 	if (prev_reclen && signal_pending(current))
+ 		return false;
+ #ifdef CONFIG_KSU_SUSFS_SUS_PATH
++	if (!susfs_is_current_app_uid()) {
++		goto orig_flow;
++	}
+ 	inode = ilookup(buf->sb, ino);
+ 	if (!inode) {
+ 		goto orig_flow;
