@@ -17,6 +17,19 @@ if [ -e "$SYS/limit_mb" ]; then
 fi
 
 echo
+echo "=== 冷页回写 / swap ==="
+if [ -r /proc/swaps ]; then
+  if grep -q '^/data/adb/memcomp/swapfile ' /proc/swaps 2>/dev/null; then
+    echo "swapfile: 已启用"
+    grep '^/data/adb/memcomp/swapfile ' /proc/swaps
+  else
+    echo "swapfile: 未启用"
+  fi
+else
+  echo "swapfile: /proc/swaps 不可读"
+fi
+
+echo
 echo "=== 厂商干扰防护 ==="
 echo "MGLRU: $(cat "$MGLRU" 2>/dev/null || echo n/a)"
 PROFILE=/my_stock/etc/extension/sys_osense_memory_config.xml

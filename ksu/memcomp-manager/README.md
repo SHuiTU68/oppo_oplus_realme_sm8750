@@ -6,6 +6,7 @@
 
 - **压缩算法热切换**：读取 `/sys/kernel/mm/memcomp/compressor`，按配置切换 zstd/lz4。
 - **压缩池上限**：通过内核 `limit_mb`（MiB，0=不限）限制 zsmalloc 压缩池占用；超限后新压缩分配返回 `-ENOSPC`，由上层回退。WebUI 可查看池占用/上限并保存。
+- **轻度冷页回写**：模块创建 512MB `/data/adb/memcomp/swapfile` 并 `swapon`，配合内核 lightwb 补丁（`a8ffbad` 及之后）在 kswapd 回收时把 memcomp 冷压缩页写到 swap，降低压缩池占用与厂商 FastClear 触发概率。默认开启，可设 `swapfile_enable=0` 关闭。
 - **状态监控**：周期性记录 memcomp `stat` 与压缩比，日志轮转。
 - **OSense 兼容（NoMount 注入）**：安装时把当前 stock `sys_osense_memory_config.xml` 复制到模块的 `system/my_stock/...`，只把 `swap`、`dynaZramConfig`、`cMemConfig` 三个开关改成 `false`；由 NoMount 元模块在开机时注入，本模块不再 bind mount。
 - **MGLRU 保活**：若 `/sys/kernel/mm/lru_gen/enabled` 的 CORE 位被厂商脚本关闭，写回 `y`；开机与监控循环各检查一次。
@@ -32,7 +33,11 @@ monitor=1
 interval=300
 mglru=1
 limit_mb=0
+swapfile_enable=1
+swapfile_mb=512
 ```
+
+`swapfile_mb` 是模块创建的 swap 文件大小（MiB，默认 512，最小 128）；`swapfile_enable=0` 不创建/启用。文件位于 `/data/adb/memcomp/swapfile`，只在大小不符时重建（会先 `swapoff`），平时只确保 `swapon`，避免反复 `dd` 磨损闪存。
 
 `limit_mb` 是压缩池上限（MiB），`0` 表示不限；节点为 `/sys/kernel/mm/memcomp/limit_mb`，需要包含该补丁的内核。达到上限后新的压缩分配返回 `-ENOSPC`，已存在的压缩页保留；它不会主动缩小当前池，所以设置值低于当前占用时，后续压缩会直接回退。WebUI 的“保存上限”会同时改 sysfs 与 `/data/adb/memcomp/config`，重启后继续生效。
 
@@ -45,6 +50,24 @@ vm.page-cluster=0
 ```
 
 默认值 `100 / 50 / 0` 是 2 GiB 压力 + app 切换实测较稳的组合；需要更接近 scene 时可改为 `125 / 50 / 0`，想回到厂商原值则用 `160 / 61 / 0`。
+
+## 冷页回写 / swapfile
+
+memcomp 内核自带 writeback，但默认只在压缩池“条目数 ≥66.7%”或“池占用 ≥25% RAM”时才触发；日常 1GB 左右的池永远不写回。lightwb 内核把启动阈值降到 8% 条目 / 8% RAM（11.6GB 机型约 930MB）、停止阈值 6%，并限制单次只回写 12.5% 的池，避免回写风暴。
+
+模块只负责提供一个小的 swap 承接点：
+
+1. `customize.sh` 默认 `swapfile_enable=1`、`swapfile_mb=512`；
+2. `post-fs-data.sh` 在开机时创建/校验 `/data/adb/memcomp/swapfile`、`mkswap`、`swapon`；
+3. `service.sh` 每轮检查 swap 是否还在（例如被厂商 swapoff），在则重新 `swapon`；
+4. `uninstall.sh` 卸载时 `swapoff` 并删除该文件。
+
+注意：
+
+- 回写只发生在 kswapd 的回收 scope（有内存压力）里，不是后台常驻写盘；
+- swapfile 在 `/data`，会有一定写放大；512MB 是轻度配置，不建议盲目加到数 GB；
+- 若内核没有 lightwb 补丁，swap 仍会启用，但 memcomp 仍按原 66.7%/25% 阈值回写，日常基本不触发；
+- 若不需要，把 `swapfile_enable` 改为 `0` 并重启，或卸载模块。
 
 ## OSense 与 NoMount
 

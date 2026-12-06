@@ -15,10 +15,19 @@ monitor=1
 interval=300
 mglru=1
 limit_mb=0
+swapfile_enable=1
+swapfile_mb=512
 CFG
 
 # 旧版配置没有 limit_mb 时补一行，避免升级后 WebUI 输入框为空。
 [ -f /data/adb/memcomp/config ] && ! grep -q '^limit_mb=' /data/adb/memcomp/config && echo 'limit_mb=0' >> /data/adb/memcomp/config
+# 旧版没有 swapfile 配置时补上：默认开启 512MB，轻度冷页回写。
+[ -f /data/adb/memcomp/config ] && ! grep -q '^swapfile_enable=' /data/adb/memcomp/config && echo 'swapfile_enable=1' >> /data/adb/memcomp/config
+[ -f /data/adb/memcomp/config ] && ! grep -q '^swapfile_mb=' /data/adb/memcomp/config && echo 'swapfile_mb=512' >> /data/adb/memcomp/config
+
+for cmd in dd mkswap swapon swapoff; do
+  command -v "$cmd" >/dev/null 2>&1 || ui_print "! 缺少 $cmd，swapfile 可能无法启用"
+done
 
 # 生成 NoMount 元模块可注入的 OSense 副本：
 # 模块内 system/my_stock/... 会被 NoMount 映射到 /my_stock/...，不需要 bind mount。

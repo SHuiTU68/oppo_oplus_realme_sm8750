@@ -5,6 +5,7 @@ CFG=/data/adb/memcomp/config
 SYSCTL=/data/adb/memcomp/sysctl.conf
 LOG=/data/adb/memcomp/memcomp.log
 MGLRU=/sys/kernel/mm/lru_gen/enabled
+SWAPFILE=/data/adb/memcomp/swapfile
 
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 
@@ -110,10 +111,22 @@ apply_limit() {
   fi
 }
 
+ensure_swap() {
+  [ "$(cfg swapfile_enable)" = "1" ] || return 0
+  [ -f "$SWAPFILE" ] || return 0
+  grep -q "^$SWAPFILE " /proc/swaps 2>/dev/null && return 0
+  if swapon "$SWAPFILE" 2>/dev/null; then
+    log "swapfile: re-enabled"
+  else
+    log "swapfile: re-enable failed"
+  fi
+}
+
 log "service: model=$(getprop ro.product.model 2>/dev/null) mglru=$(cat "$MGLRU" 2>/dev/null)"
 apply_sysctl
 fix_mglru
 apply_limit
+ensure_swap
 
 [ "$(cfg monitor)" = "0" ] && { log "monitor disabled, exit"; exit 0; }
 iv=$(cfg interval)
@@ -132,6 +145,7 @@ while true; do
   apply_sysctl
   fix_mglru
   apply_limit
+  ensure_swap
   if [ "$fast" -eq 0 ]; then
     set -- $(cat "$SYS/stat" 2>/dev/null)
     if [ -n "$1" ] && [ "$2" -gt 0 ] 2>/dev/null; then
