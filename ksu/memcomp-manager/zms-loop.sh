@@ -51,6 +51,18 @@ zms_setup_loop() {
   fi
   echo "$dev" > "$ZMS_LOOP_FILE"
   zms_log "zms: ${mb}MiB image on $dev"
+
+  # 把 loop 交给内核 zms_blkdev（hddc8+ 才有 /sys/kernel/debug/zms/backend）。
+  if [ ! -d /sys/kernel/debug/zms ]; then
+    mount -t debugfs none /sys/kernel/debug 2>/dev/null
+  fi
+  if [ -w /sys/kernel/debug/zms/backend ]; then
+    if echo "$dev" > /sys/kernel/debug/zms/backend 2>/dev/null; then
+      zms_log "zms: backend attached $dev"
+    else
+      zms_log "zms: debugfs backend write failed"
+    fi
+  fi
   return 0
 }
 
@@ -63,6 +75,9 @@ zms_ensure_loop() {
 }
 
 zms_cleanup_loop() {
+  if [ -w /sys/kernel/debug/zms/backend ]; then
+    echo none > /sys/kernel/debug/zms/backend 2>/dev/null
+  fi
   if [ -f "$ZMS_LOOP_FILE" ]; then
     dev=$(cat "$ZMS_LOOP_FILE" 2>/dev/null)
     [ -n "$dev" ] && losetup -d "$dev" 2>/dev/null
