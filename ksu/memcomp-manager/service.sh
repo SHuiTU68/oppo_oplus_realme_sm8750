@@ -6,6 +6,7 @@ SYSCTL=/data/adb/memcomp/sysctl.conf
 LOG=/data/adb/memcomp/memcomp.log
 MGLRU=/sys/kernel/mm/lru_gen/enabled
 SWAPFILE=/data/adb/memcomp/swapfile
+ZMSB_DEV=/dev/block/zmsb0
 
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 
@@ -111,7 +112,16 @@ apply_limit() {
   fi
 }
 
+ensure_zmsb() {
+  [ "$(cfg zmsb_enable)" = "1" ] || return 0
+  for d in /dev/block/zmsb0 /dev/zmsb0; do [ -b "$d" ] && ZMSB_DEV=$d; done
+  [ -b "$ZMSB_DEV" ] || return 0
+  grep -q "^$ZMSB_DEV " /proc/swaps 2>/dev/null && return 0
+  mkswap "$ZMSB_DEV" >/dev/null 2>&1 && swapon "$ZMSB_DEV" 2>>"$LOG" && log "zmsb: re-enabled $ZMSB_DEV"
+}
+
 ensure_swap() {
+  [ "$(cfg zmsb_enable)" = "1" ] && return 0
   [ "$(cfg swapfile_enable)" = "1" ] || return 0
   [ -f "$SWAPFILE" ] || return 0
   grep -q "^$SWAPFILE " /proc/swaps 2>/dev/null && return 0
@@ -126,6 +136,7 @@ log "service: model=$(getprop ro.product.model 2>/dev/null) mglru=$(cat "$MGLRU"
 apply_sysctl
 fix_mglru
 apply_limit
+ensure_zmsb
 ensure_swap
 if [ -f "$MODDIR/zms-loop.sh" ]; then
   . "$MODDIR/zms-loop.sh"
@@ -149,6 +160,7 @@ while true; do
   apply_sysctl
   fix_mglru
   apply_limit
+  ensure_zmsb
   ensure_swap
   if [ "$fast" -eq 0 ]; then
     set -- $(cat "$SYS/stat" 2>/dev/null)

@@ -1,6 +1,6 @@
 id=memcomp_manager
 name=Memcomp Manager
-version=v2.0-zms
-versionCode=11
+version=v2.1-zmsb
+versionCode=12
 author=SHuiTU68
-description=Memcomp 运行时管理 + ZMS/HDDC 准备：压缩算法热切换、池上限、swapfile 默认关闭、ZMS loop 镜像/loop 准备（默认关闭，内核 zms_blkdev 尚未消费）、kcompressd 状态、MGLRU/sysctl；OSense 由 NoMount 元模块注入。需要 hddc7 及之后内核。
+description=Memcomp 运行时管理 + ZMSB 压缩块设备：压缩算法热切换、池上限、ZMSB 作为 swap 块设备（mkswap/swapon，默认开启）、swapfile 默认关闭、kcompressd 状态、MGLRU/sysctl；OSense 由 NoMount 元模块注入。需要 zmsb1 及之后内核。

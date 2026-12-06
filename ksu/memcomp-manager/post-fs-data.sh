@@ -4,6 +4,7 @@ SYS=/sys/kernel/mm/memcomp
 CFG=/data/adb/memcomp/config
 LOG=/data/adb/memcomp/memcomp.log
 SWAPFILE=/data/adb/memcomp/swapfile
+ZMSB_DEV=
 
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 cfg() { sed -n "s/^$1=//p" "$CFG" 2>/dev/null | head -1; }
@@ -12,7 +13,26 @@ cfg() { sed -n "s/^$1=//p" "$CFG" 2>/dev/null | head -1; }
 
 log "boot: model=$(getprop ro.product.model 2>/dev/null) kernel=$(uname -r 2>/dev/null)"
 
+setup_zmsb() {
+  [ "$(cfg zmsb_enable)" = "1" ] || { log "zmsb: disabled"; return 0; }
+  for d in /dev/block/zmsb0 /dev/zmsb0; do
+    [ -b "$d" ] && ZMSB_DEV=$d
+  done
+  [ -n "$ZMSB_DEV" ] || { log "zmsb: device not found"; return 0; }
+  if grep -q "^$ZMSB_DEV " /proc/swaps 2>/dev/null; then
+    log "zmsb: already active $ZMSB_DEV"
+    return 0
+  fi
+  mkswap "$ZMSB_DEV" >/dev/null 2>&1 || { log "zmsb: mkswap failed"; return 0; }
+  if swapon "$ZMSB_DEV" 2>>"$LOG"; then
+    log "zmsb: enabled $ZMSB_DEV"
+  else
+    log "zmsb: swapon failed"
+  fi
+}
+
 setup_swap() {
+  [ "$(cfg zmsb_enable)" = "1" ] && { log "swapfile: skipped (zmsb)"; return 0; }
   [ "$(cfg swapfile_enable)" = "1" ] || { log "swapfile: disabled"; return 0; }
   mb=$(cfg swapfile_mb)
   case "$mb" in ''|*[!0-9]*) mb=2048 ;; esac
@@ -47,6 +67,7 @@ setup_swap() {
   fi
 }
 
+setup_zmsb
 setup_swap
 
 # ZMS 块后端：只准备镜像/loop，内核 zms_blkdev 还没消费；

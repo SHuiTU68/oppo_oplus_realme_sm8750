@@ -17,6 +17,8 @@ mglru=1
 limit_mb=0
 swapfile_enable=0
 swapfile_mb=2048
+zmsb_enable=1
+zmsb_mb=512
 zms_loop_enable=0
 zms_img_mb=2048
 CFG
@@ -26,10 +28,12 @@ CFG
 # 旧版没有 swapfile 配置时补上：默认关闭，避免模块创建的 swapfile 触发 memcomp swapcache 崩溃。
 [ -f /data/adb/memcomp/config ] && ! grep -q '^swapfile_enable=' /data/adb/memcomp/config && echo 'swapfile_enable=0' >> /data/adb/memcomp/config
 [ -f /data/adb/memcomp/config ] && ! grep -q '^swapfile_mb=' /data/adb/memcomp/config && echo 'swapfile_mb=2048' >> /data/adb/memcomp/config
+[ -f /data/adb/memcomp/config ] && ! grep -q '^zmsb_enable=' /data/adb/memcomp/config && echo 'zmsb_enable=1' >> /data/adb/memcomp/config
+[ -f /data/adb/memcomp/config ] && ! grep -q '^zmsb_mb=' /data/adb/memcomp/config && echo 'zmsb_mb=512' >> /data/adb/memcomp/config
 [ -f /data/adb/memcomp/config ] && ! grep -q '^zms_loop_enable=' /data/adb/memcomp/config && echo 'zms_loop_enable=0' >> /data/adb/memcomp/config
 [ -f /data/adb/memcomp/config ] && ! grep -q '^zms_img_mb=' /data/adb/memcomp/config && echo 'zms_img_mb=2048' >> /data/adb/memcomp/config
 
-for cmd in dd mkswap swapon swapoff truncate losetup; do
+for cmd in dd mkswap swapon swapoff truncate losetup blockdev; do
   command -v "$cmd" >/dev/null 2>&1 || ui_print "! 缺少 $cmd，相关功能可能无法启用"
 done
 
