@@ -467,6 +467,10 @@ jobs:
             kotlin "$GITHUB_WORKSPACE/other_patch/susfs/SusfsCompat.kts" apply "$PWD" || echo "::warning::SusfsCompat apply 失败"
             kotlin "$GITHUB_WORKSPACE/other_patch/susfs/SusfsContext.kts" "$PWD" "$PWD/50_add_susfs_in_gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch" || echo "::warning::SusfsContext 失败"
             patch -p1 -F 3 < 50_add_susfs_in_gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch || true
+            # 上游 kallsyms 补丁漏了 p 的声明，补上后再继续
+            patch -p1 -N -F 3 --forward < "$GITHUB_WORKSPACE/other_patch/susfs/upstream_kallsyms_fix.patch" \
+              && echo "kallsyms 符号隐藏声明修复完成" \
+              || echo "::warning::kallsyms 符号隐藏声明修复未应用"
             kotlin "$GITHUB_WORKSPACE/other_patch/susfs/SusfsCompat.kts" postfix "$PWD" || echo "::warning::SusfsCompat postfix 失败"
             kotlin "$GITHUB_WORKSPACE/other_patch/susfs/SusfsCompat.kts" revert "$PWD" || echo "::warning::SusfsCompat revert 失败"
             patch -p1 -N -F 3 < 69_hide_stuff.patch || true
