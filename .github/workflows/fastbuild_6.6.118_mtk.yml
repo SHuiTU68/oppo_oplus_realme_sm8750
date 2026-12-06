@@ -58,7 +58,7 @@ on:
           - 'midori'
           - 'none'
       ksun_hook:
-        description: 'KernelSU Next钩子模式(inline/hybrid, 均使用 dev-susfs 分支, 仅ksunext生效)'
+        description: 'KernelSU Next钩子模式(inline/hybrid, 均使用 dev-susfs 分支；SUSFS 构建实际均为 SUSFS 内联，Hybrid 仅为内核能力标签，仅ksunext生效)'
         required: true
         type: choice
         default: 'inline'
@@ -448,13 +448,18 @@ jobs:
           [ -n "$SUBLEVEL" ] || export SUBLEVEL="${SUB_VERSION%%_*}"
           echo "SUSFS 兼容脚本环境: KMI=$KMI SUBLEVEL=$SUBLEVEL"
           if [[ ${{ github.event.inputs.ksu_type }} != "none" && ${{ github.event.inputs.ksu_type }} != "midori" ]]; then
-            echo "正在添加susfs补丁..."
-            git clone --depth=1 https://github.com/cctv18/susfs4oki.git susfs4ksu -b oki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}
+            echo "正在添加上游 susfs 补丁 (simonpunk/susfs4ksu)..."
+            rm -rf susfs4ksu
+            if ! git clone --depth=1 -b gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }} https://gitlab.com/simonpunk/susfs4ksu.git susfs4ksu; then
+              echo "::warning::GitLab 上游克隆失败，回退到 GitHub 镜像 guruji-byte/susfs4ksu"
+              rm -rf susfs4ksu
+              git clone --depth=1 -b gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }} https://github.com/guruji-byte/susfs4ksu.git susfs4ksu
+            fi
             wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/69_hide_stuff.patch -O ./common/69_hide_stuff.patch
             cp ./susfs4ksu/kernel_patches/50_add_susfs_in_gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch ./common/
             cp ./susfs4ksu/kernel_patches/fs/* ./common/fs/
             cp ./susfs4ksu/kernel_patches/include/linux/* ./common/include/linux/
-            # v2.3.0 的 susfs_def.h 只包含 bits/string，需补上线程标志与 cred 头
+            # 上游 susfs_def.h 只包含 bits/string，需补上线程标志与 cred 头
             if [[ -f ./common/include/linux/susfs_def.h ]]; then
               sed -i '0,/#include <linux\/string.h>/s//#include <linux\/string.h>\n#include <linux\/sched.h>\n#include <linux\/thread_info.h>\n#include <linux\/cred.h>/' ./common/include/linux/susfs_def.h
             fi

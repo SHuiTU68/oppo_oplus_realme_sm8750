@@ -17,24 +17,7 @@
  #else
  #define SUSFS_LOGI(fmt, ...) 
  #define SUSFS_LOGE(fmt, ...) 
-@@ -363,9 +363,15 @@
- 
- __attribute__((hot)) bool susfs_is_inode_sus_path(struct inode *inode)
- {
--	uid_t uid = current_uid().val % 100000;
-+	uid_t raw_uid = current_uid().val;
-+	uid_t uid;
- 	struct fuse_inode *fi = NULL;
- 
-+	/* Fast path: kernel threads / system uids never hide sus paths. */
-+	if (raw_uid < 10000)
-+		return false;
-+
-+	uid = raw_uid % 100000;
- 	if (uid < 10000) {
- 		return false;
- 	}
-@@ -415,6 +421,7 @@
+@@ -414,6 +414,7 @@
  };
  
  static struct susfs_sus_path_uid_filter_bitmap __rcu *sus_path_uid_filter_bitmap;
@@ -42,7 +25,7 @@
  static DEFINE_MUTEX(susfs_mutex_lock_sus_path_uid_filter);
  /*
   * The app package names of the apps that are currently allowed to see
-@@ -686,6 +693,8 @@
+@@ -685,6 +686,8 @@
  	mutex_lock(&susfs_mutex_lock_sus_path_uid_filter);
  	old_bitmap = rcu_dereference_protected(sus_path_uid_filter_bitmap, lockdep_is_held(&susfs_mutex_lock_sus_path_uid_filter));
  	rcu_assign_pointer(sus_path_uid_filter_bitmap, new_bitmap);
@@ -51,7 +34,7 @@
  	new_bitmap = NULL;
  	kvfree(susfs_sus_path_app_strings);
  	susfs_sus_path_app_strings = new_app_strings;
-@@ -765,6 +774,8 @@
+@@ -764,6 +767,8 @@
  	mutex_lock(&susfs_mutex_lock_sus_path_uid_filter);
  	old_bitmap = rcu_dereference_protected(sus_path_uid_filter_bitmap, lockdep_is_held(&susfs_mutex_lock_sus_path_uid_filter));
  	rcu_assign_pointer(sus_path_uid_filter_bitmap, new_bitmap);
@@ -60,7 +43,14 @@
  	new_bitmap = NULL;
  	mutex_unlock(&susfs_mutex_lock_sus_path_uid_filter);
  	synchronize_rcu();
-@@ -815,6 +826,10 @@
+@@ -808,12 +813,16 @@
+ 	struct susfs_sus_path_uid_filter_bitmap *bitmap;
+ 
+ 	if (uid >= 90000)
+-		return false;
++		return true;
+ 
+ 	if (uid < SUSFS_UID_FILTER_MIN_UID ||
  		uid > SUSFS_UID_FILTER_MAX_UID)
  		return false;
  
