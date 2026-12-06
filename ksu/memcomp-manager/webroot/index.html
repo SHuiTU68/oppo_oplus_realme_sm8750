@@ -64,6 +64,18 @@
           </span>
           <div class="info-data"><span class="info-label">池上限</span><span class="info-value" id="home-limit">—</span></div>
         </div>
+        <div class="home-segment-row">
+          <span class="segment-icon">
+            <svg viewBox="0 0 24 24"><path d="M4 5h16v14H4V5zm2 2v10h12V7H6zm3 2h6v2H9V9zm0 4h4v2H9v-2z"/></svg>
+          </span>
+          <div class="info-data"><span class="info-label">ZMS loop</span><span class="info-value" id="home-zms">—</span></div>
+        </div>
+        <div class="home-segment-row">
+          <span class="segment-icon">
+            <svg viewBox="0 0 24 24"><path d="M4 7h16v2H4V7zm0 4h10v2H4v-2zm0 4h16v2H4v-2z"/></svg>
+          </span>
+          <div class="info-data"><span class="info-label">kcompressd</span><span class="info-value" id="home-kcomp">—</span></div>
+        </div>
       </div>
 
       <div class="segment-section-label">设备</div>
@@ -126,6 +138,31 @@
         </div>
       </div>
       <button class="custom-tonal-btn" id="save-limit">保存上限</button>
+
+      <div class="segment-section-label">ZMS 后端</div>
+      <div class="settings-segment-group">
+        <div class="segment-card setting-item">
+          <div class="setting-text">
+            <h3>loop 镜像</h3>
+            <p id="zms-state">未启用</p>
+          </div>
+          <span class="system-chip" id="zms-chip">OFF</span>
+        </div>
+        <div class="segment-card setting-item">
+          <div class="setting-text">
+            <h3>镜像大小 (MiB)</h3>
+            <p>只准备 loop 和内核后端；不会自动写冷页</p>
+          </div>
+          <div class="md-text-field compact">
+            <input id="zms-mb-input" type="number" min="128" step="128" inputmode="numeric" placeholder="2048">
+          </div>
+        </div>
+      </div>
+      <div class="button-row">
+        <button class="custom-tonal-btn" id="zms-toggle">开启 loop</button>
+        <button class="custom-tonal-btn" id="save-zms">保存大小</button>
+      </div>
+      <p class="hint">需要 hddc8b+ 内核；开启后重启生效。内核还没消费 loop 时只会多一个空闲 loop。</p>
 
       <div class="segment-section-label">内核参数</div>
       <div class="home-segment-group">

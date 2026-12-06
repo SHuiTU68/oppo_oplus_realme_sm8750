@@ -65,6 +65,11 @@ const READ_CMD = [
   "echo '@@PROP@@'; grep -E '^(version|versionCode)=' /data/adb/modules/memcomp_manager/module.prop 2>/dev/null || true",
   "echo '@@OSENSE@@'; grep -c 'value=\"true\"' /my_stock/etc/extension/sys_osense_memory_config.xml 2>/dev/null || true",
   "echo '@@OSENSESIZE@@'; wc -c < /my_stock/etc/extension/sys_osense_memory_config.xml 2>/dev/null || true",
+  "echo '@@ZMSCFG@@'; grep -E '^zms_(loop_enable|img_mb)=' /data/adb/memcomp/config 2>/dev/null || true",
+  "echo '@@ZMSLOOP@@'; cat /data/adb/memcomp/zms_loop 2>/dev/null || true",
+  "echo '@@ZMSBACKEND@@'; cat /sys/kernel/debug/zms/backend 2>/dev/null || true",
+  "echo '@@ZMSIMG@@'; stat -c%s /data/adb/memcomp/zms.img 2>/dev/null || true",
+  "echo '@@KCOMPRESSD@@'; for f in /proc/[0-9]*/task/[0-9]*/comm; do n=$(cat \"$f\" 2>/dev/null); case \"$n\" in kcompressd/*) echo \"$n\" ;; esac; done",
   "echo '@@MODEL@@'; getprop ro.product.model 2>/dev/null || true",
   "echo '@@ANDROID@@'; getprop ro.build.version.release 2>/dev/null || true",
   "echo '@@KERNEL@@'; uname -r 2>/dev/null || true"
@@ -138,6 +143,18 @@ async function refresh() {
   const version = parseProp(prop, 'version') || '—';
   const trueCount = Number((s.OSENSE || '').trim());
 
+  const zmsCfg = {};
+  for (const line of (s.ZMSCFG || '').split(/\r?\n/)) {
+    const m = line.match(/^(zms_[a-z_]+)=(.*)$/);
+    if (m) zmsCfg[m[1]] = m[2].trim();
+  }
+  const zmsOn = zmsCfg.zms_loop_enable === '1';
+  const zmsMb = Number(zmsCfg.zms_img_mb) || 2048;
+  const zmsLoop = (s.ZMSLOOP || '').trim();
+  const zmsBackend = (s.ZMSBACKEND || '').trim();
+  const zmsImg = Number(s.ZMSIMG) || 0;
+  const kcompList = (s.KCOMPRESSD || '').split(/\s+/).filter(Boolean);
+
   setText('home-comp', comp);
   setText('home-size', `${fmtBytes(orig)} / ${fmtBytes(compressed)}`);
   setText('home-ratio', compressed > 0 ? (orig / compressed).toFixed(2) + ' : 1' : '—');
@@ -147,6 +164,19 @@ async function refresh() {
   setText('home-android', `Android ${(s.ANDROID || '—').trim()}`);
   setText('home-kernel', (s.KERNEL || '—').trim());
   setText('home-version', version);
+  setText('home-zms', zmsOn ? (zmsLoop ? `${zmsLoop} · ${fmtBytes(zmsImg)}` : '待重启') : '未启用');
+  setText('home-kcomp', kcompList.length ? kcompList.join(' / ') : '未检测到');
+
+  setText('zms-state', zmsOn
+    ? (zmsLoop ? `已开启 · ${zmsLoop}${zmsBackend ? ' · 内核已挂载' : ' · 内核未挂载'}` : '已开启，等待重启')
+    : '未启用');
+  setText('zms-chip', zmsOn ? 'ON' : 'OFF');
+  const zmsBtn = $('zms-toggle');
+  if (zmsBtn) zmsBtn.textContent = zmsOn ? '关闭 loop' : '开启 loop';
+  if (document.activeElement !== $('zms-mb-input')) {
+    const zi = $('zms-mb-input');
+    if (zi) zi.value = zmsMb;
+  }
 
   setText('tune-current', comp);
   setText('tune-chip', comp.toUpperCase());
@@ -196,6 +226,26 @@ async function saveLimit() {
     toast(`保存失败：${(r.stderr || r.stdout || '未知错误').trim()}`);
   } else {
     toast(`池上限已设为 ${n === 0 ? '不限' : n + ' MiB'}`);
+  }
+  await refresh();
+}
+
+async function saveZms(enable, mb) {
+  const n = Number(mb);
+  if (!Number.isInteger(n) || n < 128 || n > 65536) {
+    toast('镜像大小请输入 128–65536 的整数 MiB');
+    return;
+  }
+  const cmd = [
+    "sed -i '/^zms_loop_enable=/d;/^zms_img_mb=/d' /data/adb/memcomp/config 2>/dev/null || true",
+    `echo zms_loop_enable=${enable ? 1 : 0} >> /data/adb/memcomp/config`,
+    `echo zms_img_mb=${n} >> /data/adb/memcomp/config`
+  ].join('; ');
+  const r = await exec(cmd);
+  if (r.errno !== 0 || (r.stderr && r.stderr.trim())) {
+    toast(`保存失败：${(r.stderr || r.stdout || '未知错误').trim()}`);
+  } else {
+    toast(enable ? '已开启 ZMS loop，重启后生效' : '已关闭 ZMS loop，重启后生效');
   }
   await refresh();
 }
@@ -253,6 +303,18 @@ function init() {
 
   const save = $('save-limit');
   if (save) save.addEventListener('click', saveLimit);
+  const zmsBtn = $('zms-toggle');
+  if (zmsBtn) zmsBtn.addEventListener('click', () => {
+    const on = $('zms-chip') && $('zms-chip').textContent === 'ON';
+    const mb = $('zms-mb-input') ? $('zms-mb-input').value : 2048;
+    saveZms(!on, mb);
+  });
+  const zmsSave = $('save-zms');
+  if (zmsSave) zmsSave.addEventListener('click', () => {
+    const on = $('zms-chip') && $('zms-chip').textContent === 'ON';
+    const mb = $('zms-mb-input') ? $('zms-mb-input').value : 2048;
+    saveZms(on, mb);
+  });
   const refreshBtn = $('refresh-log');
   if (refreshBtn) refreshBtn.addEventListener('click', loadLogs);
   const refreshOpt = $('refresh-options');
