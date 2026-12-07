@@ -5,6 +5,7 @@ CFG=/data/adb/memcomp/config
 LOG=/data/adb/memcomp/memcomp.log
 SWAPFILE=/data/adb/memcomp/swapfile
 ZMSB_DEV=
+ZMSB_LOOP=
 
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 cfg() { sed -n "s/^$1=//p" "$CFG" 2>/dev/null | head -1; }
@@ -36,6 +37,22 @@ zmsb_node() {
   ZMSB_DEV=/dev/zmsb0
 }
 
+# Find an existing loop backed by zmsb0, or attach a free loop to it.
+zmsb_loop_attach() {
+  ZMSB_LOOP=
+  for l in /dev/block/loop*; do
+    [ -b "$l" ] || continue
+    if losetup "$l" 2>/dev/null | grep -q 'zmsb0'; then
+      ZMSB_LOOP=$l
+      return 0
+    fi
+  done
+  ZMSB_LOOP=$(losetup -f 2>/dev/null)
+  [ -n "$ZMSB_LOOP" ] || return 1
+  losetup "$ZMSB_LOOP" "$ZMSB_DEV" 2>/dev/null || { ZMSB_LOOP=; return 1; }
+  return 0
+}
+
 setup_zmsb() {
   [ "$(cfg zmsb_enable)" = "1" ] || { log "zmsb: disabled"; return 0; }
   if [ ! -b /dev/block/zmsb0 ] && [ ! -b /dev/zmsb0 ]; then
@@ -48,6 +65,20 @@ setup_zmsb() {
     done
   fi
   zmsb_node || { log "zmsb: device not found"; return 0; }
+  if [ "$(cfg zmsb_loop)" = "1" ]; then
+    zmsb_loop_attach || { log "zmsb: loop attach failed"; return 0; }
+    if grep -q "^$ZMSB_LOOP " /proc/swaps 2>/dev/null; then
+      log "zmsb: loop already active $ZMSB_LOOP"
+      return 0
+    fi
+    mkswap "$ZMSB_LOOP" >/dev/null 2>&1 || { log "zmsb: mkswap loop failed"; return 0; }
+    if swapon "$ZMSB_LOOP" 2>>"$LOG"; then
+      log "zmsb: loop enabled $ZMSB_LOOP -> $ZMSB_DEV"
+    else
+      log "zmsb: loop swapon failed"
+    fi
+    return 0
+  fi
   if grep -q "^$ZMSB_DEV " /proc/swaps 2>/dev/null; then
     log "zmsb: already active $ZMSB_DEV"
     return 0

@@ -7,6 +7,7 @@ LOG=/data/adb/memcomp/memcomp.log
 MGLRU=/sys/kernel/mm/lru_gen/enabled
 SWAPFILE=/data/adb/memcomp/swapfile
 ZMSB_DEV=/dev/block/zmsb0
+ZMSB_LOOP=
 
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 
@@ -112,6 +113,21 @@ apply_limit() {
   fi
 }
 
+zmsb_loop_attach() {
+  ZMSB_LOOP=
+  for l in /dev/block/loop*; do
+    [ -b "$l" ] || continue
+    if losetup "$l" 2>/dev/null | grep -q 'zmsb0'; then
+      ZMSB_LOOP=$l
+      return 0
+    fi
+  done
+  ZMSB_LOOP=$(losetup -f 2>/dev/null)
+  [ -n "$ZMSB_LOOP" ] || return 1
+  losetup "$ZMSB_LOOP" "$ZMSB_DEV" 2>/dev/null || { ZMSB_LOOP=; return 1; }
+  return 0
+}
+
 ensure_zmsb() {
   [ "$(cfg zmsb_enable)" = "1" ] || return 0
   for d in /dev/block/zmsb0 /dev/zmsb0; do [ -b "$d" ] && ZMSB_DEV=$d; done
@@ -127,6 +143,13 @@ ensure_zmsb() {
     [ -n "$major" ] && [ -n "$minor" ] && mknod /dev/zmsb0 b "$major" "$minor" 2>/dev/null && chmod 660 /dev/zmsb0 2>/dev/null && ZMSB_DEV=/dev/zmsb0
   fi
   [ -b "$ZMSB_DEV" ] || return 0
+  if [ "$(cfg zmsb_loop)" = "1" ]; then
+    zmsb_loop_attach || return 0
+    grep -q "^$ZMSB_LOOP " /proc/swaps 2>/dev/null && return 0
+    mkswap "$ZMSB_LOOP" >/dev/null 2>&1 || return 0
+    swapon "$ZMSB_LOOP" 2>>"$LOG" && log "zmsb: loop re-enabled $ZMSB_LOOP -> $ZMSB_DEV"
+    return 0
+  fi
   grep -q "^$ZMSB_DEV " /proc/swaps 2>/dev/null && return 0
   if [ -e /sys/kernel/debug/zmsb/format ]; then
     echo 1 > /sys/kernel/debug/zmsb/format 2>/dev/null || return 0

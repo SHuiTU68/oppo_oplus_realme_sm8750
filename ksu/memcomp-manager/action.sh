@@ -20,6 +20,8 @@ echo
 echo "=== 冷页回写 / swap ==="
 if [ -r /proc/swaps ]; then
   cat /proc/swaps
+  echo "loop:"
+  losetup -a 2>/dev/null | grep 'zmsb0' || echo "  (none)"
   if grep -q 'zmsb0' /proc/swaps 2>/dev/null; then
     echo "zmsb: 已作为 swap 启用"
     [ -r /sys/block/zmsb0/size ] && echo "zmsb 容量: $(( $(cat /sys/block/zmsb0/size) / 2 )) KiB"
