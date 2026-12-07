@@ -1,0 +1,266 @@
+diff --git a/kernel/Kbuild b/kernel/Kbuild
+index b637cd8..f1669fc 100644
+--- a/kernel/Kbuild
++++ b/kernel/Kbuild
+@@ -149,7 +149,9 @@ ifeq ($(CONFIG_KSU),y)
+   endif
+ endif
+ 
+-ifdef CONFIG_KSU_TRACEPOINT_HOOK
++ifdef CONFIG_KSU_SUSFS_HOOK
++  $(info -- $(REPO_NAME): using SuSFS Inline hook)
++else ifdef CONFIG_KSU_TRACEPOINT_HOOK
+   $(info -- $(REPO_NAME): using Tracepoint Syscall Redirect Hook)
+ 
+   ifndef CONFIG_KSU_DISABLE_MANAGER
+@@ -186,9 +188,17 @@ ifdef CONFIG_KSU_TRACEPOINT_HOOK
+ else ifdef CONFIG_KSU_MANUAL_HOOK
+   $(info -- $(REPO_NAME): using Manual Hook)
+   include $(KSU_SRC)/tools/manual_hook_check.mk
+-else ifdef CONFIG_KSU_SUSFS
+-  $(info -- $(REPO_NAME): using SuSFS Inline hook)
++else
++  ifeq ($(CONFIG_KSU),y)
++    $(error Unsupported hook method)
++  endif
++endif
++
++ifdef CONFIG_KSU_SUSFS_HOOK
+   include $(KSU_SRC)/tools/inline_hook_check.mk
++endif
++
++ifdef CONFIG_KSU_SUSFS
+   include $(KSU_SRC)/tools/susfs_compat.mk
+   ifeq ($(shell test -e $(srctree)/fs/susfs.c; echo $$?),0)
+     $(eval SUSFS_VERSION=$(shell cat $(srctree)/include/linux/susfs.h | grep -E '^#define SUSFS_VERSION' | cut -d' ' -f3 | sed 's/"//g'))
+@@ -199,10 +209,6 @@ else ifdef CONFIG_KSU_SUSFS
+     $(info -- Read: https://gitlab.com/simonpunk/susfs4ksu)
+     $(error You should integrate susfs in your kernel.)
+   endif
+-else
+-  ifeq ($(CONFIG_KSU),y)
+-    $(error Unsupported hook method)
+-  endif
+ endif
+ 
+ ifndef CONFIG_KSU_TRACEPOINT_HOOK
+diff --git a/kernel/Kconfig b/kernel/Kconfig
+index da8787d..6df55c9 100644
+--- a/kernel/Kconfig
++++ b/kernel/Kconfig
+@@ -101,7 +101,7 @@ config KSU_MANUAL_HOOK
+ 	  with a manually-patched function.
+ 	  Support for kernel 3.4+
+ 
+-config KSU_SUSFS
++config KSU_SUSFS_HOOK
+ 	bool "SUSFS Inline Hook"
+ 	depends on THREAD_INFO_IN_TASK && 64BIT
+ 	help
+@@ -112,6 +112,25 @@ config KSU_SUSFS
+ 
+ endchoice
+ 
++config KSU_SUSFS
++	bool "SUSFS kernel features"
++	depends on KSU && THREAD_INFO_IN_TASK && 64BIT
++	help
++	  Enable the SUSFS kernel-side feature set. This is independent
++	  from the KernelSU hooking method, so it can be combined with
++	  tracepoint, manual or SUSFS inline hooks.
++
++config KSU_SUSFS_INLINE_HOOK
++	bool "Use SUSFS kernel inline KSU hooks"
++	depends on KSU_SUSFS
++	default y if KSU_SUSFS_HOOK
++	help
++	  The upstream SUSFS kernel patch installs KSU hooks directly in
++	  kernel code. Keep this enabled for the SUSFS inline hook or for
++	  a manual hook build that is backed by those kernel hooks.
++	  Disable it for tracepoint builds so the tracepoint hook remains
++	  the only KernelSU hook.
++
+ menu "KernelSU - Manual Hook Auto hook"
+     depends on KSU_MANUAL_HOOK
+ 
+diff --git a/kernel/core/init.c b/kernel/core/init.c
+index 22265f6..0c1b565 100644
+--- a/kernel/core/init.c
++++ b/kernel/core/init.c
+@@ -109,7 +109,11 @@ static inline void __init ksu_hook_init(void)
+     ksu_lsm_hook_magic_init();
+ #endif
+ 
+-#if defined(CONFIG_KSU_TRACEPOINT_HOOK)
++#if defined(CONFIG_KSU_SUSFS_HOOK)
++#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 8, 0)
++    ksu_lsm_hook_built_in_init();
++#endif
++#elif defined(CONFIG_KSU_TRACEPOINT_HOOK)
+     ksu_syscall_hook_init();
+     ksu_syscall_hook_manager_init();
+ #elif defined(CONFIG_KSU_MANUAL_HOOK)
+@@ -117,14 +121,12 @@ static inline void __init ksu_hook_init(void)
+ #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 8, 0)
+     ksu_lsm_hook_built_in_init();
+ #endif
+-#elif defined(CONFIG_KSU_SUSFS)
+-#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 8, 0)
+-    ksu_lsm_hook_built_in_init();
+-#endif
+-    susfs_init();
+ #else
+ #error "Unsupported hook type"
+ #endif
++#ifdef CONFIG_KSU_SUSFS
++    susfs_init();
++#endif
+ }
+ 
+ static inline void __exit ksu_hook_exit(void)
+diff --git a/kernel/preinit/preinit.c b/kernel/preinit/preinit.c
+index dd3ba60..a6d32a7 100644
+--- a/kernel/preinit/preinit.c
++++ b/kernel/preinit/preinit.c
+@@ -186,7 +186,7 @@ bool ksu_preinit_handle_execve_tracepoint(const char __user **filename_user, con
+     }
+     return true;
+ }
+-#elif defined(CONFIG_KSU_MANUAL_HOOK)
++#elif defined(CONFIG_KSU_MANUAL_HOOK) && !defined(CONFIG_KSU_SUSFS_INLINE_HOOK)
+ void ksu_preinit_handle_execve_manual(const char **filename_ptr, struct user_arg_ptr *argv)
+ {
+     char fd_path[32];
+diff --git a/kernel/preinit/preinit.h b/kernel/preinit/preinit.h
+index 1ba5907..5e062e3 100644
+--- a/kernel/preinit/preinit.h
++++ b/kernel/preinit/preinit.h
+@@ -13,7 +13,7 @@ void ksu_preinit_exit(void);
+ // Returns true when it issued the syscall itself; the result is in *ret.
+ bool ksu_preinit_handle_execve_tracepoint(const char __user **filename_user, const char __user *const __user *argv_user,
+                                           int orig_nr, struct pt_regs *regs, long *ret);
+-#elif defined(CONFIG_KSU_MANUAL_HOOK)
++#elif defined(CONFIG_KSU_MANUAL_HOOK) && !defined(CONFIG_KSU_SUSFS_INLINE_HOOK)
+ void ksu_preinit_handle_execve_manual(const char **filename, struct user_arg_ptr *argv);
+ #elif defined(CONFIG_KSU_SUSFS)
+ int ksu_setup_preinit_file(struct filename **filename_ptr, struct user_arg_ptr *argv_user);
+@@ -44,7 +44,7 @@ static inline bool ksu_preinit_handle_execve_tracepoint(const char __user **file
+ {
+     return false;
+ }
+-#elif defined(CONFIG_KSU_MANUAL_HOOK)
++#elif defined(CONFIG_KSU_MANUAL_HOOK) && !defined(CONFIG_KSU_SUSFS_INLINE_HOOK)
+ static inline void ksu_preinit_handle_execve_manual(const char **filename, struct user_arg_ptr *argv)
+ {
+ }
+diff --git a/kernel/runtime/ksud_integration.c b/kernel/runtime/ksud_integration.c
+index aaf79ea..ee28dc9 100644
+--- a/kernel/runtime/ksud_integration.c
++++ b/kernel/runtime/ksud_integration.c
+@@ -104,7 +104,7 @@ static void stop_execve_hook(void);
+         bool ret = schedule_work(&stop_input_hook_work);
+         pr_info("unregister input kprobe: %d!\n", ret);
+     }
+-#elif defined(CONFIG_KSU_SUSFS)
++#elif defined(CONFIG_KSU_SUSFS_HOOK)
+     DEFINE_STATIC_KEY_TRUE(ksu_is_init_rc_hook_enabled);
+     DEFINE_STATIC_KEY_TRUE(ksu_is_input_hook_enabled);
+ 
+@@ -126,6 +126,21 @@ static void stop_execve_hook(void);
+     }
+ 
+ #elif defined(CONFIG_KSU_MANUAL_HOOK)
++#if defined(CONFIG_KSU_SUSFS_INLINE_HOOK)
++    DEFINE_STATIC_KEY_TRUE(ksu_is_init_rc_hook_enabled);
++    DEFINE_STATIC_KEY_TRUE(ksu_is_input_hook_enabled);
++    #define ksu_susfs_inline_disable_rc() do { \
++        if (static_key_enabled(&ksu_is_init_rc_hook_enabled)) \
++            static_branch_disable(&ksu_is_init_rc_hook_enabled); \
++    } while (0)
++    #define ksu_susfs_inline_disable_input() do { \
++        if (static_key_enabled(&ksu_is_input_hook_enabled)) \
++            static_branch_disable(&ksu_is_input_hook_enabled); \
++    } while (0)
++#else
++    #define ksu_susfs_inline_disable_rc() do { } while (0)
++    #define ksu_susfs_inline_disable_input() do { } while (0)
++#endif
+     #if defined(CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK) && defined(KSU_COMPAT_USE_STATIC_KEY)
+         DEFINE_STATIC_KEY_TRUE(ksu_init_rc_hook);
+         #define ksu_init_rc_hook_inactive() (!static_branch_likely(&ksu_init_rc_hook))
+@@ -133,6 +148,7 @@ static void stop_execve_hook(void);
+         {
+             if (static_key_enabled(&ksu_init_rc_hook))
+                 static_branch_disable(&ksu_init_rc_hook);
++            ksu_susfs_inline_disable_rc();
+             pr_info("stop init_rc_hook!\n");
+         }
+     #else
+@@ -141,6 +157,7 @@ static void stop_execve_hook(void);
+         static void stop_init_rc_hook(void)
+         {
+             ksu_init_rc_hook = false;
++            ksu_susfs_inline_disable_rc();
+             pr_info("stop init_rc_hook!\n");
+         }
+     #endif
+@@ -154,6 +171,7 @@ static void stop_execve_hook(void);
+         {
+             if (static_key_enabled(&ksu_input_hook))
+                 static_branch_disable(&ksu_input_hook);
++            ksu_susfs_inline_disable_input();
+             vol_detector_exit();
+         }
+     #else
+@@ -165,12 +183,14 @@ static void stop_execve_hook(void);
+             static inline void stop_input_hook(void)
+             {
+                 ksu_input_hook = false;
++                ksu_susfs_inline_disable_input();
+                 vol_detector_exit();
+             }
+         #else
+             static inline void stop_input_hook(void)
+             {
+                 ksu_input_hook = false;
++                ksu_susfs_inline_disable_input();
+             }
+         #endif
+     #endif
+diff --git a/kernel/supercall/dispatch.c b/kernel/supercall/dispatch.c
+index df71d09..a63b184 100644
+--- a/kernel/supercall/dispatch.c
++++ b/kernel/supercall/dispatch.c
+@@ -554,7 +554,7 @@ static int do_manage_mark(void __user *arg)
+             return ret;
+         }
+         cmd.result = (u32)ret;
+-#elif defined(CONFIG_KSU_SUSFS)
++#elif defined(CONFIG_KSU_SUSFS_HOOK) || (defined(CONFIG_KSU_SUSFS) && defined(CONFIG_KSU_MANUAL_HOOK))
+         if (susfs_is_current_proc_umounted()) {
+             ret = 0; // SYSCALL_TRACEPOINT is NOT flagged
+         } else {
+@@ -1013,7 +1013,7 @@ static int do_get_hook_type(void __user *arg)
+     const char *type = "Tracepoint Syscall Redirect";
+ #elif defined(CONFIG_KSU_MANUAL_HOOK)
+     const char *type = "Manual";
+-#elif defined(CONFIG_KSU_SUSFS)
++#elif defined(CONFIG_KSU_SUSFS_HOOK)
+     const char *type = "Inline";
+ #else
+ #error "Unsupported hook type"
+diff --git a/kernel/tools/manual_hook_check.mk b/kernel/tools/manual_hook_check.mk
+index 6d036de..050bacd 100644
+--- a/kernel/tools/manual_hook_check.mk
++++ b/kernel/tools/manual_hook_check.mk
+@@ -86,8 +86,10 @@ endif
+ 
+ $(eval $(call check_ksu_hook,ksu_handle_faccessat,$(srctree)/fs/open.c))
+ $(eval $(call check_ksu_hook,ksu_handle_stat,$(srctree)/fs/stat.c))
++ifndef CONFIG_KSU_SUSFS_INLINE_HOOK
+ $(eval $(call check_ksu_hook,ksu_handle_newfstat_ret,$(srctree)/fs/stat.c))
+ $(eval $(call check_ksu_hook,ksu_handle_fstat64_ret,$(srctree)/fs/stat.c))
++endif
+ 
+ ifeq ($(shell test \( $(VERSION) -lt 3 -o \( $(VERSION) -eq 3 -a $(PATCHLEVEL) -le 11 \) \) && echo y),y)
+   # https://github.com/torvalds/linux/commit/15d94b82565ebfb0cf27830b96e6cf5ed2d12a9a

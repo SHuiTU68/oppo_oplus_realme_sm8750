@@ -69,7 +69,7 @@ on:
           - 'kprobes'
           - 'syscall_table'
       bakasu_hook:
-        description: 'BakaSU/SukiSU钩子方式(仅ksu_type=bakasu/sukisu生效): susfs=SUSFS内联钩子(需susfs_enable=true); tracepoint=GKI tracepoint钩子(需susfs_enable=false); manual=手动钩子(需susfs_enable=false且内核已集成BakaSU手动钩子)'
+        description: 'BakaSU/SukiSU钩子方式(仅ksu_type=bakasu/sukisu生效): susfs=SUSFS内联钩子(susfs_enable必须开启); tracepoint=GKI tracepoint钩子(可与susfs_enable自由组合); manual=手动钩子(开启susfs时由SUSFS上游补丁提供内核钩子; 关闭时需要内核已集成BakaSU手动钩子)'
         required: true
         type: choice
         default: 'susfs'
@@ -89,7 +89,7 @@ on:
           - 'branch_link'
           - 'deinlined'
       susfs_enable:
-        description: '是否开启susfs(用于增强隐藏环境挂载功能; 可能轻微增加耗电，上游更新导致不稳定时或不需要可关闭; 选择BakaSU/SukiSU时需与bakasu_hook保持一致)'
+        description: '是否开启SUSFS内核功能(与钩子方式解耦: susfs内联/tracepoint/manual均可自由开关; 可能轻微增加耗电，上游更新导致不稳定时或不需要可关闭)'
         required: true
         type: boolean
         default: 'true'
@@ -326,36 +326,47 @@ jobs:
             echo "正在配置BakaSU（由于SukiSU长期未维护无法正常编译，且BakaSU兼容sukisu管理器，故SukiSU源码仓库已重定向为bakasu）..."
             curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/refs/heads/main/kernel/setup.sh" | bash -s main
             echo 'CONFIG_KSU_FULL_NAME_FORMAT="%TAG_NAME%-%COMMIT_SHA%@cctv18"' >> ./common/arch/arm64/configs/gki_defconfig
-            # 钩子方式与 SUSFS 开关必须一致，避免写出冲突配置或日志与实际不符
-            if [[ "${{ github.event.inputs.bakasu_hook }}" == "susfs" && "${{ github.event.inputs.susfs_enable }}" != "true" ]]; then
-              echo "::error::bakasu_hook=susfs 需要同时开启 susfs_enable"
-              exit 1
-            fi
-            if [[ "${{ github.event.inputs.bakasu_hook }}" != "susfs" && "${{ github.event.inputs.susfs_enable }}" == "true" ]]; then
-              echo "::error::bakasu_hook=${{ github.event.inputs.bakasu_hook }} 需要关闭 susfs_enable"
-              exit 1
-            fi
-            # BakaSU Kconfig 的钩子方式三选一，必须只写其中一个
-            case "${{ github.event.inputs.bakasu_hook }}" in
+            # 解耦 SUSFS 与钩子方式：KSU_SUSFS 仅表示功能开关，KSU_SUSFS_HOOK 才表示内联钩子
+            wget -q "https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/bakasu/bakasu_susfs_decouple.patch" -O "$RUNNER_TEMP/bakasu_susfs_decouple.patch"
+            patch -p1 -N -F 3 -d ./KernelSU < "$RUNNER_TEMP/bakasu_susfs_decouple.patch" || { echo "::error::BakaSU SUSFS 解耦补丁应用失败"; exit 1; }
+            grep -q 'config KSU_SUSFS_HOOK' ./KernelSU/kernel/Kconfig || { echo "::error::BakaSU SUSFS 解耦补丁未生效"; exit 1; }
+            BAKASU_HOOK="${{ github.event.inputs.bakasu_hook }}"
+            SUSFS_ON="${{ github.event.inputs.susfs_enable }}"
+            case "$BAKASU_HOOK" in
               susfs)
-                echo "CONFIG_KSU_SUSFS=y" >> ./common/arch/arm64/configs/gki_defconfig
+                if [[ "$SUSFS_ON" != "true" ]]; then
+                  echo "::error::bakasu_hook=susfs 需要同时开启 susfs_enable"
+                  exit 1
+                fi
+                echo "CONFIG_KSU_SUSFS_HOOK=y" >> ./common/arch/arm64/configs/gki_defconfig
+                echo "CONFIG_KSU_SUSFS_INLINE_HOOK=y" >> ./common/arch/arm64/configs/gki_defconfig
                 ;;
               tracepoint)
                 echo "CONFIG_KSU_TRACEPOINT_HOOK=y" >> ./common/arch/arm64/configs/gki_defconfig
                 ;;
               manual)
-                if ! grep -q 'ksu_handle_execveat' ./common/fs/exec.c 2>/dev/null; then
-                  echo "::error::当前内核未集成 BakaSU manual 钩子（fs/exec.c 缺少 ksu_handle_execveat），请改用 susfs 或 tracepoint"
-                  exit 1
-                fi
                 echo "CONFIG_KSU_MANUAL_HOOK=y" >> ./common/arch/arm64/configs/gki_defconfig
-                echo "::warning::已选择 BakaSU manual 钩子：构建时会由 BakaSU 校验内核侧手动钩子是否完整"
+                if [[ "$SUSFS_ON" == "true" ]]; then
+                  # 由 SUSFS 内核补丁直接提供 manual 钩子，关闭 LSM 自动钩子避免重复处理
+                  echo "# CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK is not set" >> ./common/arch/arm64/configs/gki_defconfig
+                  echo "# CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK is not set" >> ./common/arch/arm64/configs/gki_defconfig
+                  echo "# CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK is not set" >> ./common/arch/arm64/configs/gki_defconfig
+                  echo "CONFIG_KSU_SUSFS_INLINE_HOOK=y" >> ./common/arch/arm64/configs/gki_defconfig
+                else
+                  if ! grep -q 'ksu_handle_execveat' ./common/fs/exec.c 2>/dev/null; then
+                    echo "::error::当前内核未集成 BakaSU manual 钩子（fs/exec.c 缺少 ksu_handle_execveat），请改用 susfs/tracepoint 或开启 susfs_enable"
+                    exit 1
+                  fi
+                fi
                 ;;
               *)
-                echo "::error::未知的 BakaSU 钩子方式: ${{ github.event.inputs.bakasu_hook }}"
+                echo "::error::未知的 BakaSU 钩子方式: $BAKASU_HOOK"
                 exit 1
                 ;;
             esac
+            if [[ "$BAKASU_HOOK" == "tracepoint" && "$SUSFS_ON" == "true" ]]; then
+              echo "# CONFIG_KSU_SUSFS_INLINE_HOOK is not set" >> ./common/arch/arm64/configs/gki_defconfig
+            fi
             cd ./KernelSU
             # 生成自定义版本号（基于提交计数）, 失败时使用 114514
             KSU_VERSION=$(expr $(git rev-list --count main) + 30700 2>/dev/null || echo 114514)
@@ -555,8 +566,13 @@ jobs:
               rm -rf susfs4ksu
               git clone --depth=1 -b gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }} https://github.com/guruji-byte/susfs4ksu.git susfs4ksu
             fi
+            # 固定到已验证的上游提交：包含 SELinux sus_type/avd 哈希表优化，功耗补丁已适配
+            SUSFS_COMMIT="30b9dc7729381679e973bfd9b816e078532d6538"
+            git -C susfs4ksu fetch --depth=1 origin "$SUSFS_COMMIT" 2>/dev/null || true
+            git -C susfs4ksu checkout --detach "$SUSFS_COMMIT" || { echo "::error::SUSFS 上游提交 $SUSFS_COMMIT 不可用"; exit 1; }
             wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/69_hide_stuff.patch -O ./common/69_hide_stuff.patch
             wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/susfs/upstream_kallsyms_fix.patch -O ./common/upstream_kallsyms_fix.patch
+            wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/susfs/gate_inline_hooks.py -O "$RUNNER_TEMP/gate_inline_hooks.py"
             wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/susfs_power/susfs_power_optimize.patch -O ./common/susfs_power_optimize.patch
             cp ./susfs4ksu/kernel_patches/50_add_susfs_in_gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch ./common/
             cp ./susfs4ksu/kernel_patches/fs/* ./common/fs/
@@ -576,7 +592,13 @@ jobs:
             # 功耗/开销优化：static_key 门控 + readdir 快路径 + uid 过滤快路径
             patch -p1 -N -F 3 < susfs_power_optimize.patch || { echo "::error::SUSFS 功耗优化补丁应用失败"; exit 1; }
             grep -q 'DEFINE_STATIC_KEY_FALSE(susfs_has_sus_path)' fs/susfs.c || { echo "::error::SUSFS 功耗优化未生效"; exit 1; }
+            grep -q 'susfs_has_sus_type' fs/susfs.c || { echo "::error::SUSFS SELinux sus_type 快路径未生效"; exit 1; }
+            grep -q 'susfs_has_avd_rules' fs/susfs.c || { echo "::error::SUSFS SELinux avd 快路径未生效"; exit 1; }
             patch -p1 -N -F 3 < 69_hide_stuff.patch || true
+            # BakaSU tracepoint + SUSFS：关闭上游补丁里的 KSU 内联入口，避免与 tracepoint 重复挂钩
+            if [[ ( "${{ github.event.inputs.ksu_type }}" == "bakasu" || "${{ github.event.inputs.ksu_type }}" == "sukisu" ) && "${{ github.event.inputs.bakasu_hook }}" == "tracepoint" ]]; then
+              python3 "$RUNNER_TEMP/gate_inline_hooks.py" .
+            fi
             if [[ ${{ github.event.inputs.ksu_type }} == "ksunext" && ( ${{ github.event.inputs.ksun_hook }} == "manual" || ${{ github.event.inputs.ksun_hook }} == "kprobes" || ${{ github.event.inputs.ksun_hook }} == "syscall_table" ) ]]; then
               echo "正在适配 legacy 分支的 sucompat/SUSFS 钩子类型..."
               # legacy 分支用 bool 表示 su_compat 开关，内核补丁按 static_key 处理会读越界
@@ -649,10 +671,8 @@ jobs:
         if: inputs.susfs_enable && inputs.ksu_type != 'none'
         run: |
           cd kernel_workspace
-          # BakaSU/SukiSU 的 CONFIG_KSU_SUSFS 由 bakasu_hook 选择写入，避免与 tracepoint/manual 冲突
-          if [[ "${{ github.event.inputs.ksu_type }}" != "bakasu" && "${{ github.event.inputs.ksu_type }}" != "sukisu" ]]; then
-            echo "CONFIG_KSU_SUSFS=y" >> ./common/arch/arm64/configs/gki_defconfig
-          fi
+          # SUSFS 功能开关与钩子方式解耦：所有 KSU 类型统一写入功能开关
+          echo "CONFIG_KSU_SUSFS=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_KSU_SUSFS_SUS_PATH=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_KSU_SUSFS_SUS_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
