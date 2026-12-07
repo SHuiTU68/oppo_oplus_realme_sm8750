@@ -980,6 +980,14 @@ jobs:
             fi
           fi
 
+      - name: 应用 ZMS 配置（普通 LTS）
+        if: contains(inputs.kernel_source, 'lts-6.6.156') && !contains(inputs.kernel_source, 'memcomp')
+        run: |
+          cd kernel_workspace
+          echo "检测到普通 LTS 源码分支，启用 ZMS…"
+          echo "CONFIG_SWAP=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_ZMS=y" >> ./common/arch/arm64/configs/gki_defconfig
+
       - name: 启用Re-Kernel支持
         if: inputs.rekernel_enable
         run: |
