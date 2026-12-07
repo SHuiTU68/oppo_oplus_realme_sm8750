@@ -66,12 +66,20 @@ setup_zmsb() {
   fi
   zmsb_node || { log "zmsb: device not found"; return 0; }
   if [ "$(cfg zmsb_loop)" = "1" ]; then
+    # baseband_guard 也会拒绝 mkswap 写 loop（dev=7:400），所以先由内核
+    # debugfs format 把 swap header 写进 zmsb0，再挂 loop，swapon 只读。
+    if [ -e /sys/kernel/debug/zmsb/format ]; then
+      echo 1 > /sys/kernel/debug/zmsb/format 2>/dev/null || {
+        log "zmsb: format failed"; return 0; }
+    fi
     zmsb_loop_attach || { log "zmsb: loop attach failed"; return 0; }
     if grep -q "^$ZMSB_LOOP " /proc/swaps 2>/dev/null; then
       log "zmsb: loop already active $ZMSB_LOOP"
       return 0
     fi
-    mkswap "$ZMSB_LOOP" >/dev/null 2>&1 || { log "zmsb: mkswap loop failed"; return 0; }
+    if [ ! -e /sys/kernel/debug/zmsb/format ]; then
+      mkswap "$ZMSB_LOOP" >/dev/null 2>&1 || { log "zmsb: mkswap loop failed"; return 0; }
+    fi
     if swapon "$ZMSB_LOOP" 2>>"$LOG"; then
       log "zmsb: loop enabled $ZMSB_LOOP -> $ZMSB_DEV"
     else

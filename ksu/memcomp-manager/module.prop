@@ -1,6 +1,6 @@
 id=memcomp_manager
 name=Memcomp Manager
-version=v2.4-zmsb-loop
-versionCode=14
+version=v2.5-zmsb-loop512
+versionCode=15
 author=SHuiTU68
 description=Memcomp 运行时管理 + ZMSB 2GiB 压缩块设备：压缩算法热切换、池上限、ZMSB 经 loop 映射后 swapon（默认 2048 MiB，绕开 baseband_guard）、kcompressd 状态、MGLRU/sysctl；OSense 由 NoMount 元模块注入。需要 zmsb25+ 内核。

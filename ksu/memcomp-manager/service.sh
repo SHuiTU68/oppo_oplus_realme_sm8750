@@ -146,7 +146,14 @@ ensure_zmsb() {
   if [ "$(cfg zmsb_loop)" = "1" ]; then
     zmsb_loop_attach || return 0
     grep -q "^$ZMSB_LOOP " /proc/swaps 2>/dev/null && return 0
-    mkswap "$ZMSB_LOOP" >/dev/null 2>&1 || return 0
+    losetup -d "$ZMSB_LOOP" 2>/dev/null
+    if [ -e /sys/kernel/debug/zmsb/format ]; then
+      echo 1 > /sys/kernel/debug/zmsb/format 2>/dev/null || return 0
+    fi
+    zmsb_loop_attach || return 0
+    if [ ! -e /sys/kernel/debug/zmsb/format ]; then
+      mkswap "$ZMSB_LOOP" >/dev/null 2>&1 || return 0
+    fi
     swapon "$ZMSB_LOOP" 2>>"$LOG" && log "zmsb: loop re-enabled $ZMSB_LOOP -> $ZMSB_DEV"
     return 0
   fi
