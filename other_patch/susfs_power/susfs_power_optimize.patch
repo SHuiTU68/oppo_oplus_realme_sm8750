@@ -299,3 +299,18 @@
  	inode = ilookup(buf->sb, ino);
  	if (!inode) {
  		goto orig_flow;
+--- a/fs/susfs.c
++++ b/fs/susfs.c
+@@ -320,8 +320,12 @@
+ static void susfs_run_sus_path_loop(void) {
+ 	struct st_susfs_sus_path_list *cursor = NULL;
+ 	struct path path;
+ 	struct inode *inode;
+ 	struct fuse_inode *fi = NULL;
++	/* Fast path: nothing registered via CMD_SUSFS_ADD_SUS_PATH_LOOP. */
++	if (list_empty(&LH_SUS_PATH_LOOP))
++		return;
++
+ 	const struct cred *saved = override_creds(ksu_cred);
+ 	int srcu_idx = srcu_read_lock(&susfs_srcu_sus_path_loop);
+ 
