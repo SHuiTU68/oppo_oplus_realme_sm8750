@@ -122,8 +122,9 @@ ensure_zmsb() {
     for d in /dev/block/zmsb0 /dev/zmsb0; do [ -b "$d" ] && ZMSB_DEV=$d; done
   fi
   if [ ! -b "$ZMSB_DEV" ] && [ -r /sys/block/zmsb0/dev ]; then
-    set -- $(cat /sys/block/zmsb0/dev)
-    [ -n "$1" ] && [ -n "$2" ] && mknod /dev/zmsb0 b "$1" "$2" 2>/dev/null && chmod 660 /dev/zmsb0 2>/dev/null && ZMSB_DEV=/dev/zmsb0
+    dev=$(cat /sys/block/zmsb0/dev 2>/dev/null)
+    major=${dev%%:*}; minor=${dev##*:}
+    [ -n "$major" ] && [ -n "$minor" ] && mknod /dev/zmsb0 b "$major" "$minor" 2>/dev/null && chmod 660 /dev/zmsb0 2>/dev/null && ZMSB_DEV=/dev/zmsb0
   fi
   [ -b "$ZMSB_DEV" ] || return 0
   grep -q "^$ZMSB_DEV " /proc/swaps 2>/dev/null && return 0

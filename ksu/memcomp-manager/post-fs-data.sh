@@ -28,9 +28,10 @@ zmsb_node() {
   done
   [ -n "$ZMSB_DEV" ] && return 0
   [ -r /sys/block/zmsb0/dev ] || return 1
-  set -- $(cat /sys/block/zmsb0/dev)
-  [ -n "$1" ] && [ -n "$2" ] || return 1
-  mknod /dev/zmsb0 b "$1" "$2" 2>/dev/null || return 1
+  dev=$(cat /sys/block/zmsb0/dev 2>/dev/null)
+  major=${dev%%:*}; minor=${dev##*:}
+  [ -n "$major" ] && [ -n "$minor" ] || return 1
+  mknod /dev/zmsb0 b "$major" "$minor" 2>/dev/null || return 1
   chmod 660 /dev/zmsb0 2>/dev/null
   ZMSB_DEV=/dev/zmsb0
 }
