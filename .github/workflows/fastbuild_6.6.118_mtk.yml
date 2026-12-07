@@ -990,6 +990,14 @@ jobs:
           echo "# CONFIG_ZRAM is not set" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_ZRAM_ZMS=y" >> ./common/arch/arm64/configs/gki_defconfig
 
+      - name: 正常分支启用 ZMS/ZRAM_ZMS
+        if: inputs.kernel_source == 'lts-6.6.156'
+        run: |
+          cd kernel_workspace
+          echo "# CONFIG_ZRAM is not set" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_ZMS=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_ZRAM_ZMS=y" >> ./common/arch/arm64/configs/gki_defconfig
+
       - name: 启用Re-Kernel支持
         if: inputs.rekernel_enable
         run: |
