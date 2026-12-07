@@ -980,23 +980,17 @@ jobs:
             fi
           fi
 
-      - name: 应用 ZMS 配置（普通 LTS）
+      - name: 应用 ZMS 配置（普通 LTS，恢复官方 zram）
         if: contains(inputs.kernel_source, 'lts-6.6.156') && !contains(inputs.kernel_source, 'memcomp')
         run: |
           cd kernel_workspace
-          echo "检测到普通 LTS 源码分支，启用 ZMS…"
+          echo "检测到普通 LTS 源码分支，启用 ZMS 并恢复官方 zram…"
           echo "CONFIG_SWAP=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_ZMS=y" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "# CONFIG_ZRAM is not set" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "CONFIG_ZRAM_ZMS=y" >> ./common/arch/arm64/configs/gki_defconfig
-
-      - name: 正常分支启用 ZMS/ZRAM_ZMS
-        if: inputs.kernel_source == 'lts-6.6.156'
-        run: |
-          cd kernel_workspace
-          echo "# CONFIG_ZRAM is not set" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "CONFIG_ZMS=y" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "CONFIG_ZRAM_ZMS=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_ZRAM=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_ZRAM_WRITEBACK=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_ZRAM_MULTI_COMP=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "# CONFIG_ZRAM_ZMS is not set" >> ./common/arch/arm64/configs/gki_defconfig
 
       - name: 启用Re-Kernel支持
         if: inputs.rekernel_enable
