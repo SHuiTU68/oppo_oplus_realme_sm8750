@@ -529,9 +529,11 @@ jobs:
             fi
             cd ./common
             patch -p1 -F 3 < 50_add_susfs_in_gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch || true
-            # 上游补丁在 scripts/kallsyms.c 使用了未声明的 p，需先修复
-            patch -p1 -N -F 3 < upstream_kallsyms_fix.patch || true
-            grep -q 'const char \* const \*p;' scripts/kallsyms.c || { echo "::error::kallsyms.c 修复失败"; exit 1; }
+            # 旧版上游补丁使用了未声明的 p；新版已自带声明，仅在缺失时补丁修复
+            if ! grep -q 'const char \* const \*p;' scripts/kallsyms.c; then
+              patch -p1 -N -F 3 < upstream_kallsyms_fix.patch || true
+              grep -q 'const char \* const \*p;' scripts/kallsyms.c || { echo "::error::kallsyms.c 修复失败"; exit 1; }
+            fi
             # 功耗/开销优化：static_key 门控 + readdir 快路径 + uid 过滤快路径
             patch -p1 -N -F 3 < susfs_power_optimize.patch || { echo "::error::SUSFS 功耗优化补丁应用失败"; exit 1; }
             grep -q 'DEFINE_STATIC_KEY_FALSE(susfs_has_sus_path)' fs/susfs.c || { echo "::error::SUSFS 功耗优化未生效"; exit 1; }
