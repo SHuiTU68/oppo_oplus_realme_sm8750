@@ -93,6 +93,16 @@ on:
         required: true
         type: boolean
         default: 'true'
+      hide_adb_jdwp:
+        description: '是否隐藏 adb/jdwp 相关 unix socket(自选项, 依赖 SUSFS: 必须同时开启 susfs_enable)'
+        required: true
+        type: boolean
+        default: 'false'
+      hide_config:
+        description: '是否使用 FakeConfig(HideConfig) 隐藏 /proc/config.gz 内 KSU/SUSFS 等敏感配置项(仅影响可见性, 不改变实际启用的功能)'
+        required: true
+        type: boolean
+        default: 'true'
       kpm_enable:
         description: '是否开启kpm(使用KpatchNext独立实现kpm(支持任意KSU/面具环境); 不需要可保持默认关闭)'
         required: true
@@ -322,6 +332,15 @@ jobs:
         run: |
           # 进入内核工作目录
           cd kernel_workspace
+          # hide_adb_jdwp 依赖 SUSFS 内核代码；提前校验，避免步骤被跳过而静默失效
+          if [[ "${{ github.event.inputs.hide_adb_jdwp }}" == "true" && "${{ github.event.inputs.susfs_enable }}" != "true" ]]; then
+            echo "::error::hide_adb_jdwp 依赖 SUSFS，请同时开启 susfs_enable"
+            exit 1
+          fi
+          if [[ "${{ github.event.inputs.hide_adb_jdwp }}" == "true" && "${{ github.event.inputs.ksu_type }}" == "none" ]]; then
+            echo "::error::hide_adb_jdwp 需要内核内置 KernelSU 与 SUSFS，不能选择 ksu_type=none"
+            exit 1
+          fi
           if [[ ${{ github.event.inputs.ksu_type }} == "sukisu" || ${{ github.event.inputs.ksu_type }} == "bakasu" ]]; then
             echo "正在配置BakaSU（由于SukiSU长期未维护无法正常编译，且BakaSU兼容sukisu管理器，故SukiSU源码仓库已重定向为bakasu）..."
             curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/refs/heads/main/kernel/setup.sh" | bash -s main
@@ -558,6 +577,9 @@ jobs:
         if: inputs.susfs_enable
         run: |
           cd kernel_workspace
+          if [[ "${{ github.event.inputs.hide_adb_jdwp }}" == "true" ]]; then
+            wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/hide_adb_jdwp_sockets/hide_adb_jdwp_sockets.patch -O "$RUNNER_TEMP/hide_adb_jdwp_sockets.patch"
+          fi
           if [[ ${{ github.event.inputs.ksu_type }} != "none" && ${{ github.event.inputs.ksu_type }} != "midori" ]]; then
             echo "正在添加上游 susfs 补丁..."
             rm -rf susfs4ksu
@@ -574,6 +596,8 @@ jobs:
             wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/susfs/upstream_kallsyms_fix.patch -O ./common/upstream_kallsyms_fix.patch
             wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/susfs/gate_inline_hooks.py -O "$RUNNER_TEMP/gate_inline_hooks.py"
             wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/susfs_power/susfs_power_optimize.patch -O ./common/susfs_power_optimize.patch
+            wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/susfs/SusfsCompat.kts -O "$RUNNER_TEMP/SusfsCompat.kts"
+            wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/susfs/SusfsContext.kts -O "$RUNNER_TEMP/SusfsContext.kts"
             cp ./susfs4ksu/kernel_patches/50_add_susfs_in_gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch ./common/
             cp ./susfs4ksu/kernel_patches/fs/* ./common/fs/
             cp ./susfs4ksu/kernel_patches/include/linux/* ./common/include/linux/
@@ -583,7 +607,14 @@ jobs:
               grep -q 'linux/jump_label.h' ./common/include/linux/susfs_def.h || { echo "::error::susfs_def.h 缺少 jump_label.h"; exit 1; }
             fi
             cd ./common
+            export KMI="${ANDROID_VERSION}-${KERNEL_VERSION}"
+            export SUBLEVEL="$(awk '/^SUBLEVEL[[:space:]]*=/{print $3; exit}' Makefile)"
+            echo "SusfsCompat/SusfsContext: KMI=$KMI SUBLEVEL=$SUBLEVEL"
+            kotlin "$RUNNER_TEMP/SusfsCompat.kts" apply "$PWD" || echo "::warning::SusfsCompat apply 失败，继续构建"
+            kotlin "$RUNNER_TEMP/SusfsContext.kts" "$PWD" "$PWD/50_add_susfs_in_gki-${ANDROID_VERSION}-${KERNEL_VERSION}.patch" || echo "::warning::SusfsContext 处理补丁上下文失败，继续构建"
             patch -p1 -F 3 < 50_add_susfs_in_gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch || true
+            kotlin "$RUNNER_TEMP/SusfsCompat.kts" postfix "$PWD" || echo "::warning::SusfsCompat postfix 失败，继续构建"
+            kotlin "$RUNNER_TEMP/SusfsCompat.kts" revert "$PWD" || echo "::warning::SusfsCompat revert 失败，继续构建"
             # 旧版上游补丁使用了未声明的 p；新版已自带声明，仅在缺失时补丁修复
             if ! grep -q 'const char \* const \*p;' scripts/kallsyms.c; then
               patch -p1 -N -F 3 < upstream_kallsyms_fix.patch || true
@@ -595,6 +626,12 @@ jobs:
             grep -q 'susfs_has_sus_type' fs/susfs.c || { echo "::error::SUSFS SELinux sus_type 快路径未生效"; exit 1; }
             grep -q 'susfs_has_avd_rules' fs/susfs.c || { echo "::error::SUSFS SELinux avd 快路径未生效"; exit 1; }
             patch -p1 -N -F 3 < 69_hide_stuff.patch || true
+            # 自选项：隐藏 adb/jdwp unix socket(依赖 SUSFS susfs_is_current_app_uid)
+            if [[ "${{ github.event.inputs.hide_adb_jdwp }}" == "true" ]]; then
+              echo "正在应用 adb/jdwp socket 隐藏补丁..."
+              patch -p1 -N -F 3 < "$RUNNER_TEMP/hide_adb_jdwp_sockets.patch" || { echo "::error::hide_adb_jdwp_sockets 补丁应用失败"; exit 1; }
+              grep -q 'susfs_is_hidden_adb_jdwp_addr' fs/susfs.c || { echo "::error::adb/jdwp socket 隐藏补丁未生效"; exit 1; }
+            fi
             # BakaSU tracepoint + SUSFS：关闭上游补丁里的 KSU 内联入口，避免与 tracepoint 重复挂钩
             if [[ ( "${{ github.event.inputs.ksu_type }}" == "bakasu" || "${{ github.event.inputs.ksu_type }}" == "sukisu" ) && "${{ github.event.inputs.bakasu_hook }}" == "tracepoint" ]]; then
               python3 "$RUNNER_TEMP/gate_inline_hooks.py" .
@@ -619,6 +656,12 @@ jobs:
             bash "$RUNNER_TEMP/susfs_deinlined.sh" ./susfs4ksu/kernel_patches/50_add_susfs_in_gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch "$RUNNER_TEMP/deinlined.patch"
             cd ./common
             patch -p1 -F 3 < "$RUNNER_TEMP/deinlined.patch"
+            # 自选项：隐藏 adb/jdwp unix socket(依赖 SUSFS susfs_is_current_app_uid)
+            if [[ "${{ github.event.inputs.hide_adb_jdwp }}" == "true" ]]; then
+              echo "正在应用 adb/jdwp socket 隐藏补丁..."
+              patch -p1 -N -F 3 < "$RUNNER_TEMP/hide_adb_jdwp_sockets.patch" || { echo "::error::hide_adb_jdwp_sockets 补丁应用失败"; exit 1; }
+              grep -q 'susfs_is_hidden_adb_jdwp_addr' fs/susfs.c || { echo "::error::adb/jdwp socket 隐藏补丁未生效"; exit 1; }
+            fi
           else
             echo "已选择无内置KernelSU模式，跳过susfs配置..."
           fi
@@ -1013,6 +1056,50 @@ jobs:
             fi
           fi
             
+      - name: FakeConfig(HideConfig) 隐藏 /proc/config.gz 配置项
+        if: inputs.hide_config
+        run: |
+          cd kernel_workspace/common
+          wget -q https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/fake_config/defconfig_utils.sh -O "$RUNNER_TEMP/defconfig_utils.sh"
+          export CONFIG_FILE=./arch/arm64/configs/gki_defconfig
+          export MAKEFILE=./kernel/Makefile
+          source "$RUNNER_TEMP/defconfig_utils.sh"
+          trap 'kcfg_inject_fake' EXIT
+          # 只改写内核内嵌 config_data 的输出内容，defconfig/.config 本身保持真实值
+          KSU_HIDE_KEYS=(
+            CONFIG_KSU
+            CONFIG_KSU_SUSFS
+            CONFIG_KSU_SUSFS_HOOK
+            CONFIG_KSU_TRACEPOINT_HOOK
+            CONFIG_KSU_MANUAL_HOOK
+            CONFIG_KSU_SUSFS_INLINE_HOOK
+            CONFIG_KSU_KPROBES_HOOK
+            CONFIG_KSU_SYSCALL_TABLE_HOOK
+            CONFIG_KSU_HOOK_SUSFS_INLINE
+            CONFIG_KSU_TAMPER_SYSCALL_TABLE
+            CONFIG_KSU_HACK_ARM64_BRANCH_LINK
+            CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT
+            CONFIG_KSU_SUSFS_SUS_PATH
+            CONFIG_KSU_SUSFS_SUS_MOUNT
+            CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT
+            CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT
+            CONFIG_KSU_SUSFS_SUS_KSTAT
+            CONFIG_KSU_SUSFS_TRY_UMOUNT
+            CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT
+            CONFIG_KSU_SUSFS_SPOOF_UNAME
+            CONFIG_KSU_SUSFS_ENABLE_LOG
+            CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
+            CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG
+            CONFIG_KSU_SUSFS_OPEN_REDIRECT
+            CONFIG_KSU_SUSFS_SUS_MAP
+          )
+          for key in "${KSU_HIDE_KEYS[@]}"; do
+            if grep -qE "^${key}=y$" "$CONFIG_FILE"; then
+              kcfg_set_hidden "${key}=y"
+            fi
+          done
+          echo "FakeConfig 将隐藏 ${#KCFG_HIDDEN[@]} 个配置项: ${KCFG_HIDDEN[*]:-无}"
+
       - name: 构建内核
         run: |
           WORKDIR="$(pwd)"

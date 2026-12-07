@@ -234,10 +234,16 @@
  #endif // #ifdef CONFIG_KSU_SUSFS_SUS_PATH
  
  /*
-@@ -208,6 +209,12 @@
+@@ -208,6 +209,18 @@
  		return false;
  	}
  #ifdef CONFIG_KSU_SUSFS_SUS_PATH
++#ifdef SUSFS_FILLDIR_SKIP
++	if (unlikely(d_type == DT_SOCK && namlen == 4 &&
++		     !memcmp(name, "adbd", 4) &&
++		     susfs_is_current_app_uid()))
++		return SUSFS_FILLDIR_SKIP;
++#endif
 +	if (!static_branch_unlikely(&susfs_has_sus_path)) {
 +		goto orig_flow;
 +	}
@@ -247,10 +253,16 @@
  	inode = ilookup(buf->sb, ino);
  	if (!inode) {
  		goto orig_flow;
-@@ -317,6 +324,12 @@
+@@ -317,6 +324,18 @@
  		return false;
  
  #ifdef CONFIG_KSU_SUSFS_SUS_PATH
++#ifdef SUSFS_FILLDIR_SKIP
++	if (unlikely(d_type == DT_SOCK && namlen == 4 &&
++		     !memcmp(name, "adbd", 4) &&
++		     susfs_is_current_app_uid()))
++		return SUSFS_FILLDIR_SKIP;
++#endif
 +	if (!static_branch_unlikely(&susfs_has_sus_path)) {
 +		goto orig_flow;
 +	}
@@ -260,10 +272,16 @@
  	inode = ilookup(buf->sb, ino);
  	if (!inode) {
  		goto orig_flow;
-@@ -422,6 +435,12 @@
+@@ -422,6 +435,18 @@
  		return false;
  
  #ifdef CONFIG_KSU_SUSFS_SUS_PATH
++#ifdef SUSFS_FILLDIR_SKIP
++	if (unlikely(d_type == DT_SOCK && namlen == 4 &&
++		     !memcmp(name, "adbd", 4) &&
++		     susfs_is_current_app_uid()))
++		return SUSFS_FILLDIR_SKIP;
++#endif
 +	if (!static_branch_unlikely(&susfs_has_sus_path)) {
 +		goto orig_flow;
 +	}
@@ -273,10 +291,16 @@
  	inode = ilookup(buf->sb, ino);
  	if (!inode) {
  		goto orig_flow;
-@@ -534,6 +553,12 @@
+@@ -534,6 +553,18 @@
  		return false;
  	}
  #ifdef CONFIG_KSU_SUSFS_SUS_PATH
++#ifdef SUSFS_FILLDIR_SKIP
++	if (unlikely(d_type == DT_SOCK && namlen == 4 &&
++		     !memcmp(name, "adbd", 4) &&
++		     susfs_is_current_app_uid()))
++		return SUSFS_FILLDIR_SKIP;
++#endif
 +	if (!static_branch_unlikely(&susfs_has_sus_path)) {
 +		goto orig_flow;
 +	}
@@ -286,10 +310,16 @@
  	inode = ilookup(buf->sb, ino);
  	if (!inode) {
  		goto orig_flow;
-@@ -636,6 +661,12 @@
+@@ -636,6 +661,18 @@
  	if (prev_reclen && signal_pending(current))
  		return false;
  #ifdef CONFIG_KSU_SUSFS_SUS_PATH
++#ifdef SUSFS_FILLDIR_SKIP
++	if (unlikely(d_type == DT_SOCK && namlen == 4 &&
++		     !memcmp(name, "adbd", 4) &&
++		     susfs_is_current_app_uid()))
++		return SUSFS_FILLDIR_SKIP;
++#endif
 +	if (!static_branch_unlikely(&susfs_has_sus_path)) {
 +		goto orig_flow;
 +	}

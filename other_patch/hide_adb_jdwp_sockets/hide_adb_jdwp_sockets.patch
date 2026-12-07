@@ -51,8 +51,10 @@ diff --git a/fs/susfs.c b/fs/susfs.c
 index a33a809..405e416 100644
 --- a/fs/susfs.c
 +++ b/fs/susfs.c
-@@ -372,4 +372,16 @@ bool susfs_is_inode_sus_path(struct inode *inode)
+@@ -363,6 +363,18 @@
+ __attribute__((hot)) bool susfs_is_inode_sus_path(struct inode *inode)
  {
+  	uid_t uid = current_uid().val % 100000;
  	struct fuse_inode *fi = NULL;
 +	if (unlikely(S_ISSOCK(inode->i_mode) && susfs_is_current_app_uid())) {
 +		struct dentry *dentry;
@@ -66,8 +68,8 @@ index a33a809..405e416 100644
 +		}
 +		rcu_read_unlock();
 +	}
- 	if (!susfs_is_current_proc_umounted_app()) {
- 		return false;
+ 
+ 	if (uid < 10000) {
 diff --git a/include/linux/susfs_def.h b/include/linux/susfs_def.h
 index 588c1ed..1e6f644 100644
 --- a/include/linux/susfs_def.h
