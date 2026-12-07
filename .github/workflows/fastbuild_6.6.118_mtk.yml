@@ -69,13 +69,14 @@ on:
           - 'kprobes'
           - 'syscall_table'
       bakasu_hook:
-        description: 'BakaSU/SukiSU钩子方式(仅ksu_type=bakasu/sukisu生效): susfs=SUSFS内联钩子(susfs_enable必须开启); tracepoint=GKI tracepoint钩子(可与susfs_enable自由组合); manual=手动钩子(开启susfs时由SUSFS上游补丁提供内核钩子; 关闭时需要内核已集成BakaSU手动钩子)'
+        description: 'BakaSU/SukiSU钩子方式(仅ksu_type=bakasu/sukisu生效): susfs=SUSFS内联钩子(susfs_enable必须开启); tracepoint=GKI tracepoint钩子(可与susfs_enable自由组合); kprobes=KernelSU-Next同款tracepoint+kretprobe模式(BakaSU内部仍走tracepoint实现,管理器显示Tracepoint); manual=手动钩子(开启susfs时由SUSFS上游补丁提供内核钩子; 关闭时需要内核已集成BakaSU手动钩子)'
         required: true
         type: choice
         default: 'susfs'
         options:
           - 'susfs'
           - 'tracepoint'
+          - 'kprobes'
           - 'manual'
       midori_hook:
         description: 'midori01/KernelSU钩子方式(仅ksu_type=midori生效): kprobes=main运行时; manual=xx+手动补丁; syscall_table=xx+篡改sys_call_table; branch_link=xx+覆写b/bl; deinlined=xx+SUSFS去内联; susfs_enable=true时所有方式均应用De-inlined SUSFS(kprobes会回落xx+branch_link)'
@@ -341,8 +342,14 @@ jobs:
                 echo "CONFIG_KSU_SUSFS_HOOK=y" >> ./common/arch/arm64/configs/gki_defconfig
                 echo "CONFIG_KSU_SUSFS_INLINE_HOOK=y" >> ./common/arch/arm64/configs/gki_defconfig
                 ;;
-              tracepoint)
+              tracepoint|kprobes)
                 echo "CONFIG_KSU_TRACEPOINT_HOOK=y" >> ./common/arch/arm64/configs/gki_defconfig
+                if [[ "$BAKASU_HOOK" == "kprobes" ]]; then
+                  # BakaSU 的 tracepoint 实现本身就是 tracepoint+kretprobe，
+                  # 与 KernelSU-Next 的 KSU_KPROBES_HOOK 是同一机制；这里显式打开 kprobes 依赖
+                  echo "CONFIG_KPROBES=y" >> ./common/arch/arm64/configs/gki_defconfig
+                  echo "CONFIG_KRETPROBES=y" >> ./common/arch/arm64/configs/gki_defconfig
+                fi
                 ;;
               manual)
                 echo "CONFIG_KSU_MANUAL_HOOK=y" >> ./common/arch/arm64/configs/gki_defconfig
@@ -354,7 +361,7 @@ jobs:
                   echo "CONFIG_KSU_SUSFS_INLINE_HOOK=y" >> ./common/arch/arm64/configs/gki_defconfig
                 else
                   if ! grep -q 'ksu_handle_execveat' ./common/fs/exec.c 2>/dev/null; then
-                    echo "::error::当前内核未集成 BakaSU manual 钩子（fs/exec.c 缺少 ksu_handle_execveat），请改用 susfs/tracepoint 或开启 susfs_enable"
+                    echo "::error::当前内核未集成 BakaSU manual 钩子（fs/exec.c 缺少 ksu_handle_execveat），请改用 susfs/tracepoint/kprobes 或开启 susfs_enable"
                     exit 1
                   fi
                 fi
@@ -364,7 +371,7 @@ jobs:
                 exit 1
                 ;;
             esac
-            if [[ "$BAKASU_HOOK" == "tracepoint" && "$SUSFS_ON" == "true" ]]; then
+            if [[ ( "$BAKASU_HOOK" == "tracepoint" || "$BAKASU_HOOK" == "kprobes" ) && "$SUSFS_ON" == "true" ]]; then
               echo "# CONFIG_KSU_SUSFS_INLINE_HOOK is not set" >> ./common/arch/arm64/configs/gki_defconfig
             fi
             cd ./KernelSU
@@ -596,7 +603,7 @@ jobs:
             grep -q 'susfs_has_avd_rules' fs/susfs.c || { echo "::error::SUSFS SELinux avd 快路径未生效"; exit 1; }
             patch -p1 -N -F 3 < 69_hide_stuff.patch || true
             # BakaSU tracepoint + SUSFS：关闭上游补丁里的 KSU 内联入口，避免与 tracepoint 重复挂钩
-            if [[ ( "${{ github.event.inputs.ksu_type }}" == "bakasu" || "${{ github.event.inputs.ksu_type }}" == "sukisu" ) && "${{ github.event.inputs.bakasu_hook }}" == "tracepoint" ]]; then
+            if [[ ( "${{ github.event.inputs.ksu_type }}" == "bakasu" || "${{ github.event.inputs.ksu_type }}" == "sukisu" ) && ( "${{ github.event.inputs.bakasu_hook }}" == "tracepoint" || "${{ github.event.inputs.bakasu_hook }}" == "kprobes" ) ]]; then
               python3 "$RUNNER_TEMP/gate_inline_hooks.py" .
             fi
             if [[ ${{ github.event.inputs.ksu_type }} == "ksunext" && ( ${{ github.event.inputs.ksun_hook }} == "manual" || ${{ github.event.inputs.ksun_hook }} == "kprobes" || ${{ github.event.inputs.ksun_hook }} == "syscall_table" ) ]]; then
