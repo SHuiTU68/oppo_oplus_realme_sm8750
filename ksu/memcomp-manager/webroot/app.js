@@ -69,6 +69,7 @@ const READ_CMD = [
   "echo '@@ZMSLOOP@@'; cat /data/adb/memcomp/zms_loop 2>/dev/null || true",
   "echo '@@ZMSBACKEND@@'; cat /sys/kernel/debug/zms/backend 2>/dev/null || true",
   "echo '@@ZMSIMG@@'; stat -c%s /data/adb/memcomp/zms.img 2>/dev/null || true",
+  "echo '@@SWAPS@@'; cat /proc/swaps 2>/dev/null || true",
   "echo '@@KCOMPRESSD@@'; for f in /proc/[0-9]*/task/[0-9]*/comm; do n=$(cat \"$f\" 2>/dev/null); case \"$n\" in kcompressd/*) echo \"$n\" ;; esac; done",
   "echo '@@MODEL@@'; getprop ro.product.model 2>/dev/null || true",
   "echo '@@ANDROID@@'; getprop ro.build.version.release 2>/dev/null || true",
@@ -165,9 +166,9 @@ async function refresh() {
   setText('home-kernel', (s.KERNEL || '—').trim());
   setText('home-version', version);
   setText('dash-comp', fmtBytes(compressed));
-  setText('dash-ratio', compressed > 0 ? (orig / compressed).toFixed(2) + '×' : '—');
   setText('dash-save', fmtBytes(Math.max(0, orig - compressed)));
-  setText('dash-pool', fmtBytes(pool));
+  setText('dash-limit', Number(limit) > 0 ? `${limit} MiB` : '不限');
+  setText('dash-zms', zmsOn ? 'ON' : 'OFF');
   const limitBytes = Number(limit) > 0 ? Number(limit) * 1024 * 1024 : 0;
   const pct = limitBytes > 0 ? Math.min(100, (pool / limitBytes) * 100)
     : (memTotal > 0 ? Math.min(100, (pool / memTotal) * 100) : 0);
@@ -175,6 +176,15 @@ async function refresh() {
   if (fill) fill.style.width = pct.toFixed(1) + '%';
   setText('dash-pool-foot', `池 ${fmtBytes(pool)} · ${pct.toFixed(1)}%`);
   setText('dash-limit-foot', limitBytes > 0 ? `上限 ${fmtBytes(limitBytes)}` : `RAM ${fmtBytes(memTotal)}`);
+  const ratioVal = compressed > 0 ? orig / compressed : 0;
+  setGauge('gauge-ratio', Math.min(100, ratioVal / 4 * 100), ratioVal > 0 ? ratioVal.toFixed(2) + '×' : '—', 'gauge-ratio-foot', `${fmtBytes(orig)} / ${fmtBytes(compressed)}`);
+  setGauge('gauge-pool', pct, pct.toFixed(0) + '%', 'gauge-pool-foot', `${fmtBytes(pool)} / ${limitBytes > 0 ? fmtBytes(limitBytes) : fmtBytes(memTotal)}`);
+  const swapLines = (s.SWAPS || '').trim().split(/\r?\n/).filter((l) => l.includes('/dev/'));
+  const swapParts = swapLines[0] ? swapLines[0].trim().split(/\s+/) : [];
+  const swapSize = Number(swapParts[2]) || 0;
+  const swapUsed = Number(swapParts[3]) || 0;
+  const swapPct = swapSize > 0 ? (swapUsed / swapSize) * 100 : 0;
+  setGauge('gauge-swap', Math.min(100, swapPct), swapSize > 0 ? (swapPct).toFixed(0) + '%' : '—', 'gauge-swap-foot', swapSize > 0 ? `${fmtBytes(swapUsed * 1024)} / ${fmtBytes(swapSize * 1024)}` : '未启用');
 
   setText('home-zms', zmsOn ? (zmsLoop ? `${zmsLoop} · ${fmtBytes(zmsImg)}` : '待重启') : '未启用');
   setText('home-kcomp', kcompList.length ? kcompList.join(' / ') : '未检测到');
@@ -274,10 +284,18 @@ async function loadLogs() {
 
 const VIEW_TITLES = {
   'view-home': 'Memcomp',
+  'view-dashboard': '仪表盘',
   'view-tune': '压缩设置',
   'view-logs': '日志',
   'view-options': '设置'
 };
+
+function setGauge(id, pct, value, footId, foot) {
+  const el = $(id);
+  if (el) el.style.setProperty('--p', Math.max(0, Math.min(100, pct || 0)).toFixed(1));
+  if (value != null) setText(id + '-val', value);
+  if (footId) setText(footId, foot);
+}
 
 function showView(id) {
   if (!VIEW_TITLES[id]) return;
@@ -289,7 +307,7 @@ function showView(id) {
   const page = $('page-container');
   if (page) page.scrollTop = 0;
   if (id === 'view-logs') loadLogs();
-  if (id === 'view-home' || id === 'view-tune' || id === 'view-options') refresh();
+  if (id === 'view-home' || id === 'view-dashboard' || id === 'view-tune' || id === 'view-options') refresh();
 }
 
 function applyTheme(theme) {

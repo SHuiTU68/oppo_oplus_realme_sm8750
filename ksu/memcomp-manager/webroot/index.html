@@ -32,24 +32,6 @@
         </div>
       </div>
 
-      <div class="dashboard-card">
-        <div class="dashboard-head">
-          <span>仪表盘</span>
-          <span class="dashboard-live">实时</span>
-        </div>
-        <div class="dashboard-grid">
-          <div class="dash-tile"><span>压缩后</span><strong id="dash-comp">—</strong></div>
-          <div class="dash-tile"><span>压缩比</span><strong id="dash-ratio">—</strong></div>
-          <div class="dash-tile"><span>节省</span><strong id="dash-save">—</strong></div>
-          <div class="dash-tile"><span>池占用</span><strong id="dash-pool">—</strong></div>
-        </div>
-        <div class="dash-bar"><span id="dash-fill"></span></div>
-        <div class="dash-foot">
-          <span id="dash-pool-foot">—</span>
-          <span id="dash-limit-foot">—</span>
-        </div>
-      </div>
-
       <div class="segment-section-label">概览</div>
       <div class="home-segment-group">
         <div class="home-segment-row">
@@ -121,6 +103,33 @@
             <svg viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.4 8.4-8 9-4.6-.6-8-4-8-9V7l8-4zm0 2.2L6 8v4c0 3.9 2.5 6.5 6 7.2 3.5-.7 6-3.3 6-7.2V8l-6-2.8z"/></svg>
           </span>
           <div class="info-data"><span class="info-label">模块版本</span><span class="info-value" id="home-version">—</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-dashboard" class="view-content">
+      <div class="header-title">仪表盘</div>
+      <div class="gauge-grid">
+        <div class="gauge-card">
+          <div class="gauge" id="gauge-ratio" style="--p:0"><div class="gauge-inner"><strong id="gauge-ratio-val">—</strong><span>压缩比</span></div></div>
+          <div class="gauge-foot" id="gauge-ratio-foot">原始 / 压缩</div>
+        </div>
+        <div class="gauge-card">
+          <div class="gauge gauge-blue" id="gauge-pool" style="--p:0"><div class="gauge-inner"><strong id="gauge-pool-val">—</strong><span>池占用</span></div></div>
+          <div class="gauge-foot" id="gauge-pool-foot">—</div>
+        </div>
+        <div class="gauge-card">
+          <div class="gauge gauge-green" id="gauge-swap" style="--p:0"><div class="gauge-inner"><strong id="gauge-swap-val">—</strong><span>Swap 使用</span></div></div>
+          <div class="gauge-foot" id="gauge-swap-foot">—</div>
+        </div>
+      </div>
+      <div class="dashboard-card">
+        <div class="dashboard-head"><span>实时明细</span><span class="dashboard-live">LIVE</span></div>
+        <div class="dashboard-grid">
+          <div class="dash-tile"><span>压缩后</span><strong id="dash-comp">—</strong></div>
+          <div class="dash-tile"><span>节省</span><strong id="dash-save">—</strong></div>
+          <div class="dash-tile"><span>池上限</span><strong id="dash-limit">—</strong></div>
+          <div class="dash-tile"><span>ZMS</span><strong id="dash-zms">—</strong></div>
         </div>
       </div>
     </section>
@@ -269,6 +278,10 @@
     <div class="nav-item active" data-target="view-home">
       <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M12 3 4 9v12h6v-7h4v7h6V9z"/></svg></span>
       <span>主页</span>
+    </div>
+    <div class="nav-item" data-target="view-dashboard">
+      <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 019 9h-9V3zm-1 2.1A7 7 0 0011 19a7 7 0 006.9-6H11V5.1zM3 12a9 9 0 008 8.9V13H3v-1z"/></svg></span>
+      <span class="nav-label">仪表盘</span>
     </div>
     <div class="nav-item" data-target="view-tune">
       <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg></span>

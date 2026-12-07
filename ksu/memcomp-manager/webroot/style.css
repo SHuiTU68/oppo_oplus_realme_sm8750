@@ -345,3 +345,51 @@ body.loading { opacity: 0; visibility: hidden; }
   font-size: 11px;
   color: var(--on-surface-variant);
 }
+
+.gauge-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 6px 4px 14px;
+}
+.gauge-card {
+  background: var(--surface-container);
+  border-radius: 20px;
+  padding: 12px 6px 10px;
+  text-align: center;
+}
+.gauge {
+  --p: 0;
+  width: 92px;
+  height: 92px;
+  margin: 0 auto 8px;
+  border-radius: 50%;
+  background: conic-gradient(var(--primary) calc(var(--p) * 1%), var(--surface-container-highest) 0);
+  display: grid;
+  place-items: center;
+  position: relative;
+}
+.gauge::before {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border-radius: 50%;
+  background: var(--surface-container);
+}
+.gauge-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.gauge-inner strong { font-size: 17px; color: var(--on-surface); }
+.gauge-inner span { font-size: 10px; color: var(--on-surface-variant); }
+.gauge-blue { background: conic-gradient(var(--tertiary) calc(var(--p) * 1%), var(--surface-container-highest) 0); }
+.gauge-green { background: conic-gradient(#4caf7d calc(var(--p) * 1%), var(--surface-container-highest) 0); }
+.gauge-foot { font-size: 11px; color: var(--on-surface-variant); line-height: 1.5; }
+@media (max-width: 360px) {
+  .gauge { width: 78px; height: 78px; }
+  .gauge-inner strong { font-size: 15px; }
+}
