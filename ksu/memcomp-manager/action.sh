@@ -19,14 +19,17 @@ fi
 echo
 echo "=== 冷页回写 / swap ==="
 if [ -r /proc/swaps ]; then
-  if grep -q '^/data/adb/memcomp/swapfile ' /proc/swaps 2>/dev/null; then
-    echo "swapfile: 已启用"
-    grep '^/data/adb/memcomp/swapfile ' /proc/swaps
+  cat /proc/swaps
+  if grep -q 'zmsb0' /proc/swaps 2>/dev/null; then
+    echo "zmsb: 已作为 swap 启用"
+    [ -r /sys/block/zmsb0/size ] && echo "zmsb 容量: $(( $(cat /sys/block/zmsb0/size) / 2 )) KiB"
+  elif [ -b /dev/block/zmsb0 ] || [ -b /dev/zmsb0 ]; then
+    echo "zmsb: 设备存在，未 swapon"
   else
-    echo "swapfile: 未启用"
+    echo "zmsb: 未就绪（内核需 zmsb25+，debugfs start 后才出现）"
   fi
 else
-  echo "swapfile: /proc/swaps 不可读"
+  echo "swap: /proc/swaps 不可读"
 fi
 
 echo

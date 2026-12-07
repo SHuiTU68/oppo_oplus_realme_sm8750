@@ -13,19 +13,56 @@ cfg() { sed -n "s/^$1=//p" "$CFG" 2>/dev/null | head -1; }
 
 log "boot: model=$(getprop ro.product.model 2>/dev/null) kernel=$(uname -r 2>/dev/null)"
 
-setup_zmsb() {
-  [ "$(cfg zmsb_enable)" = "1" ] || { log "zmsb: disabled"; return 0; }
+zmsb_debugfs() {
+  mount -t debugfs none /sys/kernel/debug 2>/dev/null
+  [ -d /sys/kernel/debug/zmsb ] || return 1
+  [ -e /sys/kernel/debug/zmsb/start ] || return 1
+  echo 1 > /sys/kernel/debug/zmsb/start 2>/dev/null
+  return 0
+}
+
+zmsb_node() {
+  ZMSB_DEV=
   for d in /dev/block/zmsb0 /dev/zmsb0; do
     [ -b "$d" ] && ZMSB_DEV=$d
   done
-  [ -n "$ZMSB_DEV" ] || { log "zmsb: device not found"; return 0; }
+  [ -n "$ZMSB_DEV" ] && return 0
+  [ -r /sys/block/zmsb0/dev ] || return 1
+  set -- $(cat /sys/block/zmsb0/dev)
+  [ -n "$1" ] && [ -n "$2" ] || return 1
+  mknod /dev/zmsb0 b "$1" "$2" 2>/dev/null || return 1
+  chmod 660 /dev/zmsb0 2>/dev/null
+  ZMSB_DEV=/dev/zmsb0
+}
+
+setup_zmsb() {
+  [ "$(cfg zmsb_enable)" = "1" ] || { log "zmsb: disabled"; return 0; }
+  if [ ! -b /dev/block/zmsb0 ] && [ ! -b /dev/zmsb0 ]; then
+    zmsb_debugfs || true
+    i=0
+    while [ $i -lt 20 ]; do
+      [ -b /dev/block/zmsb0 ] && break
+      sleep 1
+      i=$((i + 1))
+    done
+  fi
+  zmsb_node || { log "zmsb: device not found"; return 0; }
   if grep -q "^$ZMSB_DEV " /proc/swaps 2>/dev/null; then
     log "zmsb: already active $ZMSB_DEV"
     return 0
   fi
-  mkswap "$ZMSB_DEV" >/dev/null 2>&1 || { log "zmsb: mkswap failed"; return 0; }
+  # Oplus baseband_guard 会拒绝用户态 mkswap 写 zmsb0；优先用内核 debugfs
+  # format 写 swap header，旧内核才回退 mkswap。
+  if [ -e /sys/kernel/debug/zmsb/format ]; then
+    echo 1 > /sys/kernel/debug/zmsb/format 2>/dev/null || {
+      log "zmsb: format failed"
+      return 0
+    }
+  else
+    mkswap "$ZMSB_DEV" >/dev/null 2>&1 || { log "zmsb: mkswap failed"; return 0; }
+  fi
   if swapon "$ZMSB_DEV" 2>>"$LOG"; then
-    log "zmsb: enabled $ZMSB_DEV"
+    log "zmsb: enabled $ZMSB_DEV ($(cat /sys/block/zmsb0/size 2>/dev/null) sectors)"
   else
     log "zmsb: swapon failed"
   fi

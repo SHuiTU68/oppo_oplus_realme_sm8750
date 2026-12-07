@@ -115,9 +115,24 @@ apply_limit() {
 ensure_zmsb() {
   [ "$(cfg zmsb_enable)" = "1" ] || return 0
   for d in /dev/block/zmsb0 /dev/zmsb0; do [ -b "$d" ] && ZMSB_DEV=$d; done
+  if [ ! -b "$ZMSB_DEV" ]; then
+    mount -t debugfs none /sys/kernel/debug 2>/dev/null
+    [ -e /sys/kernel/debug/zmsb/start ] && echo 1 > /sys/kernel/debug/zmsb/start 2>/dev/null
+    sleep 1
+    for d in /dev/block/zmsb0 /dev/zmsb0; do [ -b "$d" ] && ZMSB_DEV=$d; done
+  fi
+  if [ ! -b "$ZMSB_DEV" ] && [ -r /sys/block/zmsb0/dev ]; then
+    set -- $(cat /sys/block/zmsb0/dev)
+    [ -n "$1" ] && [ -n "$2" ] && mknod /dev/zmsb0 b "$1" "$2" 2>/dev/null && chmod 660 /dev/zmsb0 2>/dev/null && ZMSB_DEV=/dev/zmsb0
+  fi
   [ -b "$ZMSB_DEV" ] || return 0
   grep -q "^$ZMSB_DEV " /proc/swaps 2>/dev/null && return 0
-  mkswap "$ZMSB_DEV" >/dev/null 2>&1 && swapon "$ZMSB_DEV" 2>>"$LOG" && log "zmsb: re-enabled $ZMSB_DEV"
+  if [ -e /sys/kernel/debug/zmsb/format ]; then
+    echo 1 > /sys/kernel/debug/zmsb/format 2>/dev/null || return 0
+  else
+    mkswap "$ZMSB_DEV" >/dev/null 2>&1 || return 0
+  fi
+  swapon "$ZMSB_DEV" 2>>"$LOG" && log "zmsb: re-enabled $ZMSB_DEV"
 }
 
 ensure_swap() {

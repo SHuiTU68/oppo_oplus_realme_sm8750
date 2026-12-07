@@ -69,6 +69,18 @@ memcomp 内核自带 writeback，但默认只在压缩池“条目数 ≥66.7%�
 - 若内核没有 lightwb 补丁，swap 仍会启用，但 memcomp 仍按原 66.7%/25% 阈值回写，日常基本不触发；
 - 若不需要，把 `swapfile_enable` 改为 `0` 并重启，或卸载模块。
 
+## ZMSB 压缩 swap（推荐，zmsb25+）
+
+- 内核 `zmsb` 是 2GiB 的普通块设备（`/dev/zmsb0`，252:0），4KiB 块经 HDDC/zstd 压缩后存放；swap 子系统持有普通 swapcache folio，不再走 memcomp 合成 swapcache。
+- 模块默认 `zmsb_enable=1`、`zmsb_mb=2048`；开机 `post-fs-data.sh` 会：
+  1. 挂载 debugfs，`echo 1 > /sys/kernel/debug/zmsb/start`；
+  2. 从 `/sys/block/zmsb0/dev` 创建 `/dev/zmsb0` 节点；
+  3. 用 `/sys/kernel/debug/zmsb/format` 写 swap header（Oplus baseband_guard 会拒绝 mkswap 写 zmsb0，所以不用 mkswap）；
+  4. `swapon /dev/zmsb0`。
+- `service.sh` 每轮 `ensure_zmsb` 检查并恢复；`action.sh` / WebUI 显示 ZMSB 容量与 swap 使用。
+- 关闭：`zmsb_enable=0`，重启；或 `swapoff /dev/zmsb0`。
+- 旧内核没有 debugfs `format/start` 时，模块会回退 `mkswap`（可能被 baseband_guard 拒绝）。
+
 ## ZMS / HDDC（实验）
 
 - `zms_loop_enable=0`（默认关闭）：设为 1 后，模块会把 `/data/adb/memcomp/zms.img`（`zms_img_mb`，默认 2048）挂到空闲 loop，并把设备路径写入 `/data/adb/memcomp/zms_loop`。

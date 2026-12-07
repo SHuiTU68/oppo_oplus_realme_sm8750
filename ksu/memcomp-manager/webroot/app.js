@@ -69,6 +69,8 @@ const READ_CMD = [
   "echo '@@ZMSLOOP@@'; cat /data/adb/memcomp/zms_loop 2>/dev/null || true",
   "echo '@@ZMSBACKEND@@'; cat /sys/kernel/debug/zms/backend 2>/dev/null || true",
   "echo '@@ZMSIMG@@'; stat -c%s /data/adb/memcomp/zms.img 2>/dev/null || true",
+  "echo '@@ZMSBDEV@@'; cat /sys/block/zmsb0/dev 2>/dev/null || true",
+  "echo '@@ZMSBSIZE@@'; cat /sys/block/zmsb0/size 2>/dev/null || true",
   "echo '@@SWAPS@@'; cat /proc/swaps 2>/dev/null || true",
   "echo '@@KCOMPRESSD@@'; for f in /proc/[0-9]*/task/[0-9]*/comm; do n=$(cat \"$f\" 2>/dev/null); case \"$n\" in kcompressd/*) echo \"$n\" ;; esac; done",
   "echo '@@MODEL@@'; getprop ro.product.model 2>/dev/null || true",
@@ -155,6 +157,8 @@ async function refresh() {
   const zmsBackend = (s.ZMSBACKEND || '').trim();
   const zmsImg = Number(s.ZMSIMG) || 0;
   const kcompList = (s.KCOMPRESSD || '').split(/\s+/).filter(Boolean);
+  const zmsbDev = (s.ZMSBDEV || '').trim();
+  const zmsbSize = Number(s.ZMSBSIZE) || 0;
 
   setText('home-comp', comp);
   setText('home-size', `${fmtBytes(orig)} / ${fmtBytes(compressed)}`);
@@ -180,19 +184,21 @@ async function refresh() {
   setGauge('gauge-ratio', Math.min(100, ratioVal / 4 * 100), ratioVal > 0 ? ratioVal.toFixed(2) + '×' : '—', 'gauge-ratio-foot', `${fmtBytes(orig)} / ${fmtBytes(compressed)}`);
   setGauge('gauge-pool', pct, pct.toFixed(0) + '%', 'gauge-pool-foot', `${fmtBytes(pool)} / ${limitBytes > 0 ? fmtBytes(limitBytes) : fmtBytes(memTotal)}`);
   const swapLines = (s.SWAPS || '').trim().split(/\r?\n/).filter((l) => l.includes('/dev/'));
+  const zmsbLine = swapLines.find((l) => l.includes('zmsb'));
   const swapParts = swapLines[0] ? swapLines[0].trim().split(/\s+/) : [];
   const swapSize = Number(swapParts[2]) || 0;
   const swapUsed = Number(swapParts[3]) || 0;
   const swapPct = swapSize > 0 ? (swapUsed / swapSize) * 100 : 0;
   setGauge('gauge-swap', Math.min(100, swapPct), swapSize > 0 ? (swapPct).toFixed(0) + '%' : '—', 'gauge-swap-foot', swapSize > 0 ? `${fmtBytes(swapUsed * 1024)} / ${fmtBytes(swapSize * 1024)}` : '未启用');
 
-  setText('home-zms', zmsOn ? (zmsLoop ? `${zmsLoop} · ${fmtBytes(zmsImg)}` : '待重启') : '未启用');
+  setText('home-zms', zmsbLine ? `ZMSB ${fmtBytes(zmsbSize * 512)}` : (zmsbDev ? 'ZMSB 已创建，未 swapon' : '未启用'));
+  if (zmsbLine) setText('dash-zms', 'ON');
   setText('home-kcomp', kcompList.length ? kcompList.join(' / ') : '未检测到');
 
-  setText('zms-state', zmsOn
-    ? (zmsLoop ? `已开启 · ${zmsLoop}${zmsBackend ? ' · 内核已挂载' : ' · 内核未挂载'}` : '已开启，等待重启')
-    : '未启用');
-  setText('zms-chip', zmsOn ? 'ON' : 'OFF');
+  setText('zms-state', zmsbLine
+    ? `ZMSB 已启用 · ${fmtBytes(zmsbSize * 512)} · ${(s.SWAPS || '').split(/\r?\n/).find((l) => l.includes('zmsb')) || ''}`
+    : (zmsbDev ? 'ZMSB 设备已创建，未 swapon' : '未启用（需要 zmsb25+ 内核）'));
+  setText('zms-chip', zmsbLine ? 'ON' : 'OFF');
   const zmsBtn = $('zms-toggle');
   if (zmsBtn) zmsBtn.textContent = zmsOn ? '关闭 loop' : '开启 loop';
   if (document.activeElement !== $('zms-mb-input')) {
