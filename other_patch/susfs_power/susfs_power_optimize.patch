@@ -17,7 +17,83 @@
  #else
  #define SUSFS_LOGI(fmt, ...) 
  #define SUSFS_LOGE(fmt, ...) 
-@@ -414,6 +414,7 @@
+@@ -229,6 +229,7 @@
+ static DEFINE_MUTEX(susfs_mutex_lock_sus_path);
+ static LIST_HEAD(LH_SUS_PATH_LOOP);
+ const struct qstr susfs_fake_qstr_name = QSTR_INIT("..5.u.S", 7); // used to re-test the dcache lookup, make sure you don't have file named like this!!
++DEFINE_STATIC_KEY_FALSE(susfs_has_sus_path);
+ 
+ void susfs_add_sus_path(void __user **user_info) {
+ 	struct st_susfs_sus_path info = {0};
+@@ -263,6 +264,8 @@
+ 		}
+ 		set_bit(AS_FLAGS_SUS_PATH, &fi->inode.i_mapping->flags);
+ 		set_bit(AS_FLAGS_SUS_PATH, &inode->i_mapping->flags);
++		if (!static_key_enabled(&susfs_has_sus_path))
++			static_branch_enable(&susfs_has_sus_path);
+ 		SUSFS_LOGI("flagged AS_FLAGS_SUS_PATH on pathname: '%s', fi->nodeid: %llu, fi->inode.i_ino: %lu, fi->inode.i_mapping->flags: 0x%lx\n", 
+ 					info.target_pathname, fi->nodeid, fi->inode.i_ino, fi->inode.i_mapping->flags);
+ 		info.err = 0;
+@@ -270,6 +273,8 @@
+ 	}
+ 
+ 	set_bit(AS_FLAGS_SUS_PATH, &inode->i_mapping->flags);
++	if (!static_key_enabled(&susfs_has_sus_path))
++		static_branch_enable(&susfs_has_sus_path);
+ 	SUSFS_LOGI("flagged AS_FLAGS_SUS_PATH on pathname: '%s', ino: '%lu', inode->i_mapping->flags: 0x%lx\n",
+ 				info.target_pathname, inode->i_ino, inode->i_mapping->flags);
+ 	info.err = 0;
+@@ -350,6 +355,8 @@
+ 				SUSFS_LOGI("re-flag AS_FLAGS_SUS_PATH on path '%s', inode->i_ino: '%lu', inode->i_mapping->flags: 0x%lx\n",
+ 						cursor->target_pathname, inode->i_ino, inode->i_mapping->flags);
+ 			}
++			if (!static_key_enabled(&susfs_has_sus_path))
++				static_branch_enable(&susfs_has_sus_path);
+ 			path_put(&path);
+ 		}
+ 	}
+@@ -365,6 +372,9 @@
+ 	uid_t uid = current_uid().val % 100000;
+ 	struct fuse_inode *fi = NULL;
+ 
++	if (!static_branch_unlikely(&susfs_has_sus_path))
++		return false;
++
+ 	if (uid < 10000) {
+ 		return false;
+ 	}
+@@ -374,6 +384,10 @@
+ 		return false;
+ 	}
+ 
++	/* Cheapest pre-filter: both FUSE and normal sus paths flag i_mapping. */
++	if (!test_bit(AS_FLAGS_SUS_PATH, &inode->i_mapping->flags))
++		return false;
++
+ 	if (inode->i_sb->s_magic == FUSE_SUPER_MAGIC) {
+ 		fi = get_fuse_inode(inode);
+ 		if (!fi || !fi->inode.i_mapping) {
+@@ -384,18 +398,13 @@
+ 		if (unlikely(test_bit(AS_FLAGS_SUS_PATH, &fi->inode.i_mapping->flags) &&
+ 			likely(!susfs_is_uid_allowed_for_sus_path(uid))))
+ 		{
+-			//SUSFS_LOGI("hiding path with ino '%lu'\n", inode->i_ino);
+ 			return true;
+ 		}
+ 		return false;
+ 	}
+ 
+-	if (unlikely(test_bit(AS_FLAGS_SUS_PATH, &inode->i_mapping->flags) &&
+-		likely(!susfs_is_uid_allowed_for_sus_path(uid))))
+-	{
+-		//SUSFS_LOGI("hiding path with ino '%lu'\n", inode->i_ino);
++	if (likely(!susfs_is_uid_allowed_for_sus_path(uid)))
+ 		return true;
+-	}
+ 
+ 	return false;
+ }
+@@ -414,6 +423,7 @@
  };
  
  static struct susfs_sus_path_uid_filter_bitmap __rcu *sus_path_uid_filter_bitmap;
@@ -25,7 +101,7 @@
  static DEFINE_MUTEX(susfs_mutex_lock_sus_path_uid_filter);
  /*
   * The app package names of the apps that are currently allowed to see
-@@ -685,6 +686,8 @@
+@@ -685,6 +695,8 @@
  	mutex_lock(&susfs_mutex_lock_sus_path_uid_filter);
  	old_bitmap = rcu_dereference_protected(sus_path_uid_filter_bitmap, lockdep_is_held(&susfs_mutex_lock_sus_path_uid_filter));
  	rcu_assign_pointer(sus_path_uid_filter_bitmap, new_bitmap);
@@ -34,7 +110,7 @@
  	new_bitmap = NULL;
  	kvfree(susfs_sus_path_app_strings);
  	susfs_sus_path_app_strings = new_app_strings;
-@@ -764,6 +767,8 @@
+@@ -764,6 +776,8 @@
  	mutex_lock(&susfs_mutex_lock_sus_path_uid_filter);
  	old_bitmap = rcu_dereference_protected(sus_path_uid_filter_bitmap, lockdep_is_held(&susfs_mutex_lock_sus_path_uid_filter));
  	rcu_assign_pointer(sus_path_uid_filter_bitmap, new_bitmap);
@@ -43,7 +119,7 @@
  	new_bitmap = NULL;
  	mutex_unlock(&susfs_mutex_lock_sus_path_uid_filter);
  	synchronize_rcu();
-@@ -808,12 +813,16 @@
+@@ -808,12 +822,16 @@
  	struct susfs_sus_path_uid_filter_bitmap *bitmap;
  
  	if (uid >= 90000)
@@ -61,6 +137,78 @@
  	rcu_read_lock();
  	bitmap = rcu_dereference(sus_path_uid_filter_bitmap);
  	if (likely(bitmap)) {
+@@ -862,6 +880,7 @@
+ #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+ static DEFINE_MUTEX(susfs_mutex_lock_sus_kstat);
+ static DEFINE_HASHTABLE(SUS_KSTAT_HLIST, 14);
++DEFINE_STATIC_KEY_FALSE(susfs_has_sus_kstat);
+ 
+ extern int calculate_f_flags_wrapper(struct vfsmount *mnt);
+ extern int statfs_by_dentry_wrapper(struct dentry *dentry, struct kstatfs *buf);
+@@ -909,6 +928,8 @@
+ 			goto out_path_put_path;
+ 
+ 		set_bit(AS_FLAGS_SUS_KSTAT, &fi->inode.i_mapping->flags);
++		if (!static_key_enabled(&susfs_has_sus_kstat))
++			static_branch_enable(&susfs_has_sus_kstat);
+ 		SUSFS_LOGI("marked AS_FLAGS_SUS_KSTAT on pathname: '%s', is_fuse: %d, fi->inode.i_sb->s_dev: %u, fi->nodeid: %llu, fi->inode.i_ino: %lu, fi->inode.i_mapping->flags: 0x%lx, spoofed_mnt_id: '%d'\n",
+ 					target_pathname, new_entry->is_fuse, fi->inode.i_sb->s_dev, fi->nodeid, fi->inode.i_ino, fi->inode.i_mapping->flags, new_entry->spoofed_mnt_id);
+ 		goto out_path_put_path;
+@@ -930,6 +951,8 @@
+ 		goto out_path_put_path;
+ 
+ 	set_bit(AS_FLAGS_SUS_KSTAT, &inode->i_mapping->flags);
++	if (!static_key_enabled(&susfs_has_sus_kstat))
++		static_branch_enable(&susfs_has_sus_kstat);
+ 	SUSFS_LOGI("marked AS_FLAGS_SUS_KSTAT on pathname: '%s', is_fuse: %d, inode->i_sb->s_dev: %u,  inode->i_ino: %lu, inode->i_mapping->flags: 0x%lx, spoofed_mnt_id: '%d'\n",
+ 				target_pathname, new_entry->is_fuse, inode->i_sb->s_dev, inode->i_ino, inode->i_mapping->flags, new_entry->spoofed_mnt_id);
+ 
+@@ -1109,6 +1132,9 @@
+ __attribute__((hot)) bool susfs_is_inode_sus_kstat(struct inode *inode, bool *out_is_fuse) {
+ 	struct fuse_inode *fi = NULL;
+ 
++	if (!static_branch_unlikely(&susfs_has_sus_kstat))
++		return false;
++
+ 	if (!inode)
+ 		return false;
+ 	if (inode->i_sb->s_magic == FUSE_SUPER_MAGIC) {
+@@ -1795,6 +1821,7 @@
+ };
+ 
+ static struct susfs_priority_uid_filter_bitmap __rcu *priority_uid_filter_bitmap;
++DEFINE_STATIC_KEY_FALSE(susfs_priority_uid_filter_enabled);
+ static DEFINE_MUTEX(susfs_mutex_lock_priority_uid_filter);
+ /*
+  * The app package names of the apps that are currently filtered.
+@@ -2066,6 +2093,8 @@
+ 	mutex_lock(&susfs_mutex_lock_priority_uid_filter);
+ 	old_bitmap = rcu_dereference_protected(priority_uid_filter_bitmap, lockdep_is_held(&susfs_mutex_lock_priority_uid_filter));
+ 	rcu_assign_pointer(priority_uid_filter_bitmap, new_bitmap);
++	if (!static_key_enabled(&susfs_priority_uid_filter_enabled))
++		static_branch_enable(&susfs_priority_uid_filter_enabled);
+ 	new_bitmap = NULL;
+ 	kvfree(susfs_priority_app_strings);
+ 	susfs_priority_app_strings = new_app_strings;
+@@ -2145,6 +2174,8 @@
+ 	mutex_lock(&susfs_mutex_lock_priority_uid_filter);
+ 	old_bitmap = rcu_dereference_protected(priority_uid_filter_bitmap, lockdep_is_held(&susfs_mutex_lock_priority_uid_filter));
+ 	rcu_assign_pointer(priority_uid_filter_bitmap, new_bitmap);
++	if (!static_key_enabled(&susfs_priority_uid_filter_enabled))
++		static_branch_enable(&susfs_priority_uid_filter_enabled);
+ 	new_bitmap = NULL;
+ 	mutex_unlock(&susfs_mutex_lock_priority_uid_filter);
+ 	synchronize_rcu();
+@@ -2188,6 +2219,9 @@
+ bool susfs_is_priority_uid_filtered(uid_t uid) {
+ 	struct susfs_priority_uid_filter_bitmap *bitmap;
+ 
++	if (!static_branch_unlikely(&susfs_priority_uid_filter_enabled))
++		return false;
++
+ 	uid_t app_id = uid % 100000;
+ 
+ 	if (app_id < SUSFS_UID_FILTER_MIN_UID ||
 --- a/include/linux/susfs_def.h
 +++ b/include/linux/susfs_def.h
 @@ -112,7 +112,11 @@
@@ -78,50 +226,73 @@
  static inline bool susfs_is_current_proc_umounted(void) {
 --- a/fs/readdir.c
 +++ b/fs/readdir.c
-@@ -208,6 +208,9 @@
+@@ -29,6 +29,7 @@
+ 
+ #ifdef CONFIG_KSU_SUSFS_SUS_PATH
+ extern __attribute__((hot)) bool susfs_is_inode_sus_path(struct inode *inode);
++extern struct static_key_false susfs_has_sus_path;
+ #endif // #ifdef CONFIG_KSU_SUSFS_SUS_PATH
+ 
+ /*
+@@ -208,6 +209,12 @@
  		return false;
  	}
  #ifdef CONFIG_KSU_SUSFS_SUS_PATH
++	if (!static_branch_unlikely(&susfs_has_sus_path)) {
++		goto orig_flow;
++	}
 +	if (!susfs_is_current_app_uid()) {
 +		goto orig_flow;
 +	}
  	inode = ilookup(buf->sb, ino);
  	if (!inode) {
  		goto orig_flow;
-@@ -317,6 +320,9 @@
+@@ -317,6 +324,12 @@
  		return false;
  
  #ifdef CONFIG_KSU_SUSFS_SUS_PATH
++	if (!static_branch_unlikely(&susfs_has_sus_path)) {
++		goto orig_flow;
++	}
 +	if (!susfs_is_current_app_uid()) {
 +		goto orig_flow;
 +	}
  	inode = ilookup(buf->sb, ino);
  	if (!inode) {
  		goto orig_flow;
-@@ -422,6 +428,9 @@
+@@ -422,6 +435,12 @@
  		return false;
  
  #ifdef CONFIG_KSU_SUSFS_SUS_PATH
++	if (!static_branch_unlikely(&susfs_has_sus_path)) {
++		goto orig_flow;
++	}
 +	if (!susfs_is_current_app_uid()) {
 +		goto orig_flow;
 +	}
  	inode = ilookup(buf->sb, ino);
  	if (!inode) {
  		goto orig_flow;
-@@ -534,6 +543,9 @@
+@@ -534,6 +553,12 @@
  		return false;
  	}
  #ifdef CONFIG_KSU_SUSFS_SUS_PATH
++	if (!static_branch_unlikely(&susfs_has_sus_path)) {
++		goto orig_flow;
++	}
 +	if (!susfs_is_current_app_uid()) {
 +		goto orig_flow;
 +	}
  	inode = ilookup(buf->sb, ino);
  	if (!inode) {
  		goto orig_flow;
-@@ -636,6 +648,9 @@
+@@ -636,6 +661,12 @@
  	if (prev_reclen && signal_pending(current))
  		return false;
  #ifdef CONFIG_KSU_SUSFS_SUS_PATH
++	if (!static_branch_unlikely(&susfs_has_sus_path)) {
++		goto orig_flow;
++	}
 +	if (!susfs_is_current_app_uid()) {
 +		goto orig_flow;
 +	}

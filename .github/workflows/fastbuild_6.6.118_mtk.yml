@@ -512,7 +512,7 @@ jobs:
             cp ./susfs4ksu/kernel_patches/include/linux/* ./common/include/linux/
             # v2.3.0 的 susfs_def.h 只包含 bits/string，需补上线程标志与 cred 头
             if [[ -f ./common/include/linux/susfs_def.h ]]; then
-              sed -i '0,/#include <linux\/string.h>/s//#include <linux\/string.h>\n#include <linux\/sched.h>\n#include <linux\/thread_info.h>\n#include <linux\/cred.h>/' ./common/include/linux/susfs_def.h
+              sed -i '0,/#include <linux\/string.h>/s//#include <linux\/string.h>\n#include <linux\/jump_label.h>\n#include <linux\/sched.h>\n#include <linux\/thread_info.h>\n#include <linux\/cred.h>/' ./common/include/linux/susfs_def.h
             fi
             cd ./common
             patch -p1 -F 3 < 50_add_susfs_in_gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch || true
