@@ -630,7 +630,7 @@ jobs:
             if [[ "${{ github.event.inputs.hide_adb_jdwp }}" == "true" ]]; then
               echo "正在应用 adb/jdwp socket 隐藏补丁..."
               patch -p1 -N -F 3 < "$RUNNER_TEMP/hide_adb_jdwp_sockets.patch" || { echo "::error::hide_adb_jdwp_sockets 补丁应用失败"; exit 1; }
-              grep -q 'susfs_is_hidden_adb_jdwp_addr' fs/susfs.c || { echo "::error::adb/jdwp socket 隐藏补丁未生效"; exit 1; }
+              grep -q 'susfs_is_hidden_adb_jdwp_addr' net/unix/af_unix.c || { echo "::error::adb/jdwp socket 隐藏补丁未生效"; exit 1; }
             fi
             # BakaSU tracepoint + SUSFS：关闭上游补丁里的 KSU 内联入口，避免与 tracepoint 重复挂钩
             if [[ ( "${{ github.event.inputs.ksu_type }}" == "bakasu" || "${{ github.event.inputs.ksu_type }}" == "sukisu" ) && "${{ github.event.inputs.bakasu_hook }}" == "tracepoint" ]]; then
@@ -660,7 +660,7 @@ jobs:
             if [[ "${{ github.event.inputs.hide_adb_jdwp }}" == "true" ]]; then
               echo "正在应用 adb/jdwp socket 隐藏补丁..."
               patch -p1 -N -F 3 < "$RUNNER_TEMP/hide_adb_jdwp_sockets.patch" || { echo "::error::hide_adb_jdwp_sockets 补丁应用失败"; exit 1; }
-              grep -q 'susfs_is_hidden_adb_jdwp_addr' fs/susfs.c || { echo "::error::adb/jdwp socket 隐藏补丁未生效"; exit 1; }
+              grep -q 'susfs_is_hidden_adb_jdwp_addr' net/unix/af_unix.c || { echo "::error::adb/jdwp socket 隐藏补丁未生效"; exit 1; }
             fi
           else
             echo "已选择无内置KernelSU模式，跳过susfs配置..."
