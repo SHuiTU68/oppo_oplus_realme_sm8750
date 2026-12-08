@@ -36,11 +36,6 @@ on:
         required: true
         type: boolean
         default: 'false'
-      nomount_enable:
-        description: '实验性: 应用 NoMount(Prism) 内核补丁(无挂载隐藏模块/路径重定向; 需配套 NoMount 模块使用)'
-        required: true
-        type: boolean
-        default: 'false'
       lto_fdo:
         description: '编译优化(none=关闭; thinlto=仅ThinLTO; fdo=ThinLTO+AutoFDO,使用内核自带GKI AFDO配置)'
         required: true
@@ -271,7 +266,7 @@ jobs:
           if [[ "${{ inputs.zsmalloc_enable }}" == "true" ]]; then
             echo "CCACHE_REAL_KEY=$CCACHE_REAL_KEY-zsmalloc" >> $GITHUB_ENV
           fi
-          if [[ "${{ inputs.nomount_enable }}" == "true" ]]; then
+          if [[ "${{ vars.NOMOUNT_ENABLE }}" == "true" ]]; then
             echo "CCACHE_REAL_KEY=$CCACHE_REAL_KEY-nomount" >> $GITHUB_ENV
           fi
 
@@ -597,8 +592,8 @@ jobs:
             echo "已选择无内置KernelSU模式，跳过KernelSU配置..."
           fi
 
-      - name: 应用 NoMount 补丁(可选)
-        if: inputs.nomount_enable
+      - name: 应用 NoMount 补丁(可选, 仓库变量 NOMOUNT_ENABLE)
+        if: vars.NOMOUNT_ENABLE == 'true'
         run: |
           cd kernel_workspace/common
           echo "正在应用 NoMount(Prism) 内核补丁..."
@@ -1282,7 +1277,7 @@ jobs:
               echo "错误：zsmalloc 实验补丁与 CONFIG_ZSWAP 不兼容"; exit 1
             fi
           fi &&
-          if [[ "${{ inputs.nomount_enable }}" == "true" ]]; then
+          if [[ "${{ vars.NOMOUNT_ENABLE }}" == "true" ]]; then
             if ! grep -q '^CONFIG_NOMOUNT=y' out/.config; then
               echo "错误：CONFIG_NOMOUNT 未生效"; exit 1
             fi
