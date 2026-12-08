@@ -881,12 +881,14 @@ jobs:
           echo "CONFIG_MQ_IOSCHED_ADIOS=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y" >> ./common/arch/arm64/configs/gki_defconfig
 
-      - name: 应用 UKSM 6.6 补丁
-        if: inputs.kernel_source == 'lts-6.6.156' && inputs.kernel_suffix == 'uksm'
+      - name: 应用 UKSM 6.12 补丁（folio 兼容）
+        if: inputs.kernel_source == 'lts-6.6.156' && inputs.kernel_suffix == 'uksm12'
         run: |
           cd kernel_workspace/common
-          patch -p1 -F 3 < "$GITHUB_WORKSPACE/patches/uksm-6.6.patch"
-          echo "CONFIG_UKSM=y" >> arch/arm64/configs/gki_defconfig
+          ./scripts/config --file arch/arm64/configs/gki_defconfig -d KSM -e UKSM
+          patch -p1 -F 3 < "$GITHUB_WORKSPACE/patches/uksm-6.12.patch"
+          ./scripts/config --file arch/arm64/configs/gki_defconfig -d KSM -e UKSM
+          grep -E 'CONFIG_(UKSM|KSM)' arch/arm64/configs/gki_defconfig
 
       - name: 应用 sched_ext 实验补丁(仅 lts-6.6.156)
         if: inputs.sched_ext_enable
