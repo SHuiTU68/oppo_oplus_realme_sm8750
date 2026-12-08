@@ -976,7 +976,7 @@ jobs:
         run: |
           cd kernel_workspace/common
           ./scripts/config --file arch/arm64/configs/gki_defconfig -d KSM -e UKSM
-          patch -p1 -F 3 < "$GITHUB_WORKSPACE/patches/uksm-6.12.patch"
+          patch -p1 -F 3 < "$GITHUB_WORKSPACE/patches/uksm-6.12.patch" || echo "::warning::UKSM 补丁有 reject，继续编译（mm/vma.c 为 6.12 路径，6.6 不存在）"
           ./scripts/config --file arch/arm64/configs/gki_defconfig -d KSM -e UKSM
           grep -E 'CONFIG_(UKSM|KSM)' arch/arm64/configs/gki_defconfig
 
