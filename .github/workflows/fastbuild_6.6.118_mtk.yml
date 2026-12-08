@@ -26,6 +26,11 @@ on:
         required: true
         type: boolean
         default: 'false'
+      sched_ext_enable:
+        description: '实验性: 为 lts-6.6.156 移植 sched_ext(SCX) 调度类(会关闭 hmbird 调度类; 不保证稳定/可开机, 仅供测试)'
+        required: true
+        type: boolean
+        default: 'false'
       lto_fdo:
         description: '编译优化(none=关闭; thinlto=仅ThinLTO; fdo=ThinLTO+AutoFDO,使用内核自带GKI AFDO配置)'
         required: true
@@ -250,6 +255,9 @@ jobs:
             CCACHE_REAL_KEY=${{ env.CCACHE_KEY }}-none
           fi
           echo "CCACHE_REAL_KEY=$CCACHE_REAL_KEY" >> $GITHUB_ENV
+          if [[ "${{ inputs.sched_ext_enable }}" == "true" ]]; then
+            echo "CCACHE_REAL_KEY=$CCACHE_REAL_KEY-sched-ext" >> $GITHUB_ENV
+          fi
 
       - name: 载入当前版本内核的 ccache缓存
         uses: actions/cache@v5
@@ -960,6 +968,21 @@ jobs:
           patch -p1 -F 3 < "$GITHUB_WORKSPACE/patches/uksm-6.6.patch"
           echo "CONFIG_UKSM=y" >> arch/arm64/configs/gki_defconfig
 
+      - name: 应用 sched_ext 实验补丁(仅 lts-6.6.156)
+        if: inputs.sched_ext_enable
+        run: |
+          cd kernel_workspace/common
+          if [[ "${{ inputs.kernel_source }}" != lts-6.6.156* ]]; then
+            echo "错误：sched_ext 实验补丁仅支持 lts-6.6.156 内核源码"
+            exit 1
+          fi
+          echo "正在应用 sched_ext(SCX) 调度类移植补丁…"
+          patch -p1 -F 3 < "$GITHUB_WORKSPACE/patches/sched_ext-6.6.156.patch"
+          sed -i 's/^CONFIG_HMBIRD_SCHED=y/# CONFIG_HMBIRD_SCHED is not set/' arch/arm64/configs/gki_defconfig
+          echo "# CONFIG_HMBIRD_SCHED is not set" >> arch/arm64/configs/gki_defconfig
+          echo "CONFIG_SCHED_CLASS_EXT=y" >> arch/arm64/configs/gki_defconfig
+          echo "CONFIG_EXT_GROUP_SCHED=y" >> arch/arm64/configs/gki_defconfig
+
       - name: 应用 memcomp 配置
         if: contains(inputs.kernel_source, 'memcomp')
         run: |
@@ -1197,6 +1220,11 @@ jobs:
           sudo rm -rf /opt/ghc &
           sudo rm -rf /opt/hostedtoolcache/CodeQL &
           make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="ccache clang" LD="ld.lld" HOSTLD=ld.lld O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error gki_defconfig &&
+          if [[ "${{ inputs.sched_ext_enable }}" == "true" ]]; then
+            if ! grep -q '^CONFIG_SCHED_CLASS_EXT=y' out/.config; then
+              echo "错误：CONFIG_SCHED_CLASS_EXT 未生效，请确认 pahole/DEBUG_INFO_BTF 等依赖已满足"; exit 1
+            fi
+          fi &&
           make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="$(pwd)/cc-wrapper" LD="$(pwd)/ld-wrapper" HOSTLD=ld.lld O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error $AFDO_ARGS Image
           
           # 编译后时间劫持二次校验
