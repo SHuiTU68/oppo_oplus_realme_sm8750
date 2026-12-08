@@ -350,6 +350,10 @@ jobs:
             wget -q "https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/bakasu/bakasu_susfs_decouple.patch" -O "$RUNNER_TEMP/bakasu_susfs_decouple.patch"
             patch -p1 -N -F 3 -d ./KernelSU < "$RUNNER_TEMP/bakasu_susfs_decouple.patch" || { echo "::error::BakaSU SUSFS 解耦补丁应用失败"; exit 1; }
             grep -q 'config KSU_SUSFS_HOOK' ./KernelSU/kernel/Kconfig || { echo "::error::BakaSU SUSFS 解耦补丁未生效"; exit 1; }
+            # BakaSU 的 preinit 对象没有在 Kbuild 中默认加入；manual hook 下
+            # sucompat.c 会引用 ksu_preinit_handle_execve_manual，缺对象会链接失败。
+            grep -q 'kernelsu-objs += preinit/preinit.o' ./KernelSU/kernel/Kbuild || echo 'kernelsu-objs += preinit/preinit.o' >> ./KernelSU/kernel/Kbuild
+            grep -q 'kernelsu-objs += preinit/blob.o' ./KernelSU/kernel/Kbuild || echo 'kernelsu-objs += preinit/blob.o' >> ./KernelSU/kernel/Kbuild
             BAKASU_HOOK="${{ github.event.inputs.bakasu_hook }}"
             SUSFS_ON="${{ github.event.inputs.susfs_enable }}"
             case "$BAKASU_HOOK" in
