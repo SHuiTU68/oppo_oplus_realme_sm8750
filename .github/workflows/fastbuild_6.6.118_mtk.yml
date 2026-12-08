@@ -31,6 +31,11 @@ on:
         required: true
         type: boolean
         default: 'false'
+      zsmalloc_enable:
+        description: '实验性: 为 lts-6.6.156 回移上游最新 zsmalloc(无锁 free/新读写API/NUMA 分配; 与 ZSWAP 不兼容, 不保证稳定, 仅供测试)'
+        required: true
+        type: boolean
+        default: 'false'
       lto_fdo:
         description: '编译优化(none=关闭; thinlto=仅ThinLTO; fdo=ThinLTO+AutoFDO,使用内核自带GKI AFDO配置)'
         required: true
@@ -257,6 +262,9 @@ jobs:
           echo "CCACHE_REAL_KEY=$CCACHE_REAL_KEY" >> $GITHUB_ENV
           if [[ "${{ inputs.sched_ext_enable }}" == "true" ]]; then
             echo "CCACHE_REAL_KEY=$CCACHE_REAL_KEY-sched-ext" >> $GITHUB_ENV
+          fi
+          if [[ "${{ inputs.zsmalloc_enable }}" == "true" ]]; then
+            echo "CCACHE_REAL_KEY=$CCACHE_REAL_KEY-zsmalloc" >> $GITHUB_ENV
           fi
 
       - name: 载入当前版本内核的 ccache缓存
@@ -983,6 +991,22 @@ jobs:
           echo "CONFIG_SCHED_CLASS_EXT=y" >> arch/arm64/configs/gki_defconfig
           echo "CONFIG_EXT_GROUP_SCHED=y" >> arch/arm64/configs/gki_defconfig
 
+      - name: 应用 zsmalloc 实验补丁(仅 lts-6.6.156)
+        if: inputs.zsmalloc_enable
+        run: |
+          cd kernel_workspace/common
+          if [[ "${{ inputs.kernel_source }}" != "lts-6.6.156" ]]; then
+            echo "错误：zsmalloc 实验补丁仅支持 lts-6.6.156 内核源码"
+            exit 1
+          fi
+          if grep -qE '^CONFIG_ZSWAP=y|^CONFIG_ZPOOL=y' arch/arm64/configs/gki_defconfig; then
+            echo "错误：zsmalloc 实验补丁已移除 zpool 接口，与 CONFIG_ZSWAP/CONFIG_ZPOOL 不兼容"
+            exit 1
+          fi
+          echo "正在应用 zsmalloc 回移补丁…"
+          patch -p1 -F 3 < "$GITHUB_WORKSPACE/patches/zsmalloc-6.6.156.patch"
+          grep -q 'zs_obj_read_sg_begin' include/linux/zsmalloc.h
+
       - name: 应用 memcomp 配置
         if: contains(inputs.kernel_source, 'memcomp')
         run: |
@@ -1223,6 +1247,14 @@ jobs:
           if [[ "${{ inputs.sched_ext_enable }}" == "true" ]]; then
             if ! grep -q '^CONFIG_SCHED_CLASS_EXT=y' out/.config; then
               echo "错误：CONFIG_SCHED_CLASS_EXT 未生效，请确认 pahole/DEBUG_INFO_BTF 等依赖已满足"; exit 1
+            fi
+          fi &&
+          if [[ "${{ inputs.zsmalloc_enable }}" == "true" ]]; then
+            if ! grep -q '^CONFIG_ZSMALLOC=y' out/.config; then
+              echo "错误：CONFIG_ZSMALLOC 未启用"; exit 1
+            fi
+            if grep -q '^CONFIG_ZSWAP=y' out/.config; then
+              echo "错误：zsmalloc 实验补丁与 CONFIG_ZSWAP 不兼容"; exit 1
             fi
           fi &&
           make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="$(pwd)/cc-wrapper" LD="$(pwd)/ld-wrapper" HOSTLD=ld.lld O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error $AFDO_ARGS Image
