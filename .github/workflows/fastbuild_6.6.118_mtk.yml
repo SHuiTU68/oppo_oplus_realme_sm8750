@@ -36,6 +36,11 @@ on:
         required: true
         type: boolean
         default: 'false'
+      nomount_enable:
+        description: '实验性: 应用 NoMount(Prism) 内核补丁(无挂载隐藏模块/路径重定向; 需配套 NoMount 模块使用)'
+        required: true
+        type: boolean
+        default: 'false'
       lto_fdo:
         description: '编译优化(none=关闭; thinlto=仅ThinLTO; fdo=ThinLTO+AutoFDO,使用内核自带GKI AFDO配置)'
         required: true
@@ -265,6 +270,9 @@ jobs:
           fi
           if [[ "${{ inputs.zsmalloc_enable }}" == "true" ]]; then
             echo "CCACHE_REAL_KEY=$CCACHE_REAL_KEY-zsmalloc" >> $GITHUB_ENV
+          fi
+          if [[ "${{ inputs.nomount_enable }}" == "true" ]]; then
+            echo "CCACHE_REAL_KEY=$CCACHE_REAL_KEY-nomount" >> $GITHUB_ENV
           fi
 
       - name: 载入当前版本内核的 ccache缓存
@@ -588,6 +596,23 @@ jobs:
           else
             echo "已选择无内置KernelSU模式，跳过KernelSU配置..."
           fi
+
+      - name: 应用 NoMount 补丁(可选)
+        if: inputs.nomount_enable
+        run: |
+          cd kernel_workspace/common
+          echo "正在应用 NoMount(Prism) 内核补丁..."
+          # 必须在 SUSFS 之前以 --fuzz=0 应用(两者都会改 fs/proc/task_mmu.c)
+          patch -p1 --fuzz=0 < "$GITHUB_WORKSPACE/patches/nomount/nomount_kernel_integration.patch"
+          patch -p1 --fuzz=0 < "$GITHUB_WORKSPACE/patches/nomount/nomount_fionread_do_vfs_ioctl.patch"
+          cp "$GITHUB_WORKSPACE/patches/nomount/nomount.c" \
+             "$GITHUB_WORKSPACE/patches/nomount/nomount.h" fs/
+          grep -q 'config NOMOUNT' fs/Kconfig
+          grep -q 'obj-$(CONFIG_NOMOUNT) += nomount.o' fs/Makefile
+          grep -q 'vfs_map_meta_override' fs/proc/task_mmu.c
+          grep -q 'nm_inode_hidden_from_caller' fs/xattr.c
+          echo "CONFIG_NOMOUNT=y" >> arch/arm64/configs/gki_defconfig
+          echo "NoMount 补丁应用完成"
 
       - name: 应用 KernelSU & SUSFS 补丁
         if: inputs.susfs_enable
@@ -1255,6 +1280,11 @@ jobs:
             fi
             if grep -q '^CONFIG_ZSWAP=y' out/.config; then
               echo "错误：zsmalloc 实验补丁与 CONFIG_ZSWAP 不兼容"; exit 1
+            fi
+          fi &&
+          if [[ "${{ inputs.nomount_enable }}" == "true" ]]; then
+            if ! grep -q '^CONFIG_NOMOUNT=y' out/.config; then
+              echo "错误：CONFIG_NOMOUNT 未生效"; exit 1
             fi
           fi &&
           make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="$(pwd)/cc-wrapper" LD="$(pwd)/ld-wrapper" HOSTLD=ld.lld O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error $AFDO_ARGS Image
