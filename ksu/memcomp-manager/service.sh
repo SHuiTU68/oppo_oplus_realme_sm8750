@@ -182,7 +182,7 @@ log "service: model=$(getprop ro.product.model 2>/dev/null) mglru=$(cat "$MGLRU"
 apply_sysctl
 fix_mglru
 apply_limit
-ensure_zmsb
+# ensure_zmsb   # disabled: no ZMSB block device
 ensure_swap
 if [ -f "$MODDIR/zms-loop.sh" ]; then
   . "$MODDIR/zms-loop.sh"

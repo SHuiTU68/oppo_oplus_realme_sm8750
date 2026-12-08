@@ -144,7 +144,8 @@ setup_swap() {
   fi
 }
 
-setup_zmsb
+# ZMSB block device disabled: ZMS+HDDC is a dormant helper library only.
+# setup_zmsb
 setup_swap
 
 # ZMS 块后端：只准备镜像/loop，内核 zms_blkdev 还没消费；
