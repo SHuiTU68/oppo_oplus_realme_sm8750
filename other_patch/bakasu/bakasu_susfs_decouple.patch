@@ -264,3 +264,16 @@ index 6d036de..050bacd 100644
  
  ifeq ($(shell test \( $(VERSION) -lt 3 -o \( $(VERSION) -eq 3 -a $(PATCHLEVEL) -le 11 \) \) && echo y),y)
    # https://github.com/torvalds/linux/commit/15d94b82565ebfb0cf27830b96e6cf5ed2d12a9a
+diff --git a/kernel/feature/sucompat.c b/kernel/feature/sucompat.c
+--- a/kernel/feature/sucompat.c
++++ b/kernel/feature/sucompat.c
+@@ -414,8 +414,8 @@
+         }
+     }
+ 
+-#ifdef CONFIG_KSU_MANUAL_HOOK
++#if defined(CONFIG_KSU_MANUAL_HOOK) && !defined(CONFIG_KSU_SUSFS_INLINE_HOOK)
+     if (current->pid == 1) {
+         ksu_preinit_handle_execve_manual(filename_ptr, (struct user_arg_ptr *)argv);
+     }
+ #endif
