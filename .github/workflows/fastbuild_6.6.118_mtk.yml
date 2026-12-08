@@ -995,6 +995,7 @@ jobs:
           echo "检测到普通 LTS 源码分支，启用 ZMS 并恢复官方 zram…"
           echo "CONFIG_SWAP=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_ZMS=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_ZCOMP_HDDC=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_ZRAM=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_ZRAM_WRITEBACK=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_ZRAM_MULTI_COMP=y" >> ./common/arch/arm64/configs/gki_defconfig
