@@ -85,6 +85,15 @@
  		return -EBUSY;
 --- a/kernel/sched/hmbird.h
 +++ b/kernel/sched/hmbird.h
+@@ -191,7 +191,7 @@
+ extern unsigned long hmbird_watchdog_timeout;
+ extern unsigned long hmbird_watchdog_timestamp;
+ 
+-enum scx_rq_flags {
++enum hmbird_rq_flags {
+ 	HMBIRD_RQ_CAN_STOP_TICK	= 1 << 0,
+ };
+ 
 @@ -296,6 +296,10 @@
  		class++;
  	if (!hmbird_enabled() && class == &hmbird_sched_class)
