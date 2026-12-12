@@ -36,6 +36,11 @@ on:
         required: true
         type: boolean
         default: 'false'
+      disable_modversions:
+        description: '关闭 CONFIG_MODVERSIONS(用于加载没有 __versions 的预编译模块, 如 paradise; 会失去符号 CRC 校验)'
+        required: true
+        type: boolean
+        default: 'false'
       ksu_type:
         description: 'KernelSU分支(BakaSU/SukiSU Ultra/KernelSU Next/KSU(原版)/FinaSU/midori/无内置KSU,默认BakaSU)'
         required: true
@@ -250,6 +255,9 @@ jobs:
           fi
           if [[ "${{ inputs.nomount_enable }}" == "true" ]]; then
             echo "CCACHE_REAL_KEY=$CCACHE_REAL_KEY-nomount" >> $GITHUB_ENV
+          fi
+          if [[ "${{ inputs.disable_modversions }}" == "true" ]]; then
+            echo "CCACHE_REAL_KEY=$CCACHE_REAL_KEY-nomodversions" >> $GITHUB_ENV
           fi
 
       - name: 载入当前版本内核的 ccache缓存
@@ -987,6 +995,14 @@ jobs:
           ./scripts/config --file arch/arm64/configs/gki_defconfig -d KSM -e UKSM
           grep -E 'CONFIG_(UKSM|KSM)' arch/arm64/configs/gki_defconfig
 
+      - name: 关闭 CONFIG_MODVERSIONS(可选)
+        if: inputs.disable_modversions
+        run: |
+          cd kernel_workspace/common
+          ./scripts/config --file arch/arm64/configs/gki_defconfig -d MODVERSIONS
+          echo "# CONFIG_MODVERSIONS is not set" >> arch/arm64/configs/gki_defconfig
+          grep -q '^# CONFIG_MODVERSIONS is not set' arch/arm64/configs/gki_defconfig
+
       - name: 应用 sched_ext 实验补丁(仅 lts-6.6.156)
         if: inputs.sched_ext_enable
         run: |
@@ -1219,6 +1235,11 @@ jobs:
           if [[ "${{ inputs.nomount_enable }}" == "true" ]]; then
             if ! grep -q '^CONFIG_NOMOUNT=y' out/.config; then
               echo "错误：CONFIG_NOMOUNT 未生效"; exit 1
+            fi
+          fi &&
+          if [[ "${{ inputs.disable_modversions }}" == "true" ]]; then
+            if grep -q '^CONFIG_MODVERSIONS=y' out/.config; then
+              echo "错误：CONFIG_MODVERSIONS 未关闭"; exit 1
             fi
           fi &&
           make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="$(pwd)/cc-wrapper" LD="$(pwd)/ld-wrapper" HOSTLD=ld.lld O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error Image
