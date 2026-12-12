@@ -105,3 +105,14 @@
  	return class;
  }
  
+--- a/include/trace/events/sched_ext.h
++++ b/include/trace/events/sched_ext.h
+@@ -29,4 +29,8 @@
+ #endif /* _TRACE_SCHED_EXT_H */
+ 
+ /* This part must be outside protection */
++#undef TRACE_INCLUDE_PATH
++#define TRACE_INCLUDE_PATH .
++#undef TRACE_INCLUDE_FILE
++#define TRACE_INCLUDE_FILE sched_ext
+ #include <trace/define_trace.h>
