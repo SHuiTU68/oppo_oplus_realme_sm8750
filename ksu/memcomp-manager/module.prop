@@ -1,0 +1,6 @@
+id=memcomp_manager
+name=Memcomp Manager
+version=v2.6-zram-helper
+versionCode=16
+author=SHuiTU68
+description=官方 zram 管理（压缩算法/池/上限/MGLRU/sysctl）；ZMS+HDDC 仅保留为休眠辅助库，不再创建块设备或 swap。OSense 由 NoMount 元模块注入。

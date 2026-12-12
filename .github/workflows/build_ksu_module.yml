@@ -1,0 +1,27 @@
+name: Build KSU module (memcomp manager)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ksu/memcomp-manager/**'
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package
+        run: |
+          cd ksu/memcomp-manager
+          chmod +x customize.sh post-fs-data.sh service.sh action.sh uninstall.sh
+          zip -qr "$GITHUB_WORKSPACE/memcomp_manager.zip" .
+          cd "$GITHUB_WORKSPACE"
+          unzip -l memcomp_manager.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: memcomp_manager
+          path: memcomp_manager.zip

@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="system">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=overlays-content">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#fef7ff">
+<title>Memcomp Manager</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body class="loading">
+<div class="root_layout">
+  <div class="top-app-bar" id="top-app-bar">
+    <div class="top-app-bar-title" id="top-app-bar-title">Memcomp</div>
+  </div>
+
+  <div class="page-container" id="page-container">
+    <section id="view-home" class="view-content active">
+      <div class="header-title">Memcomp</div>
+
+      <div class="home-status-card" id="status-card">
+        <span class="status-icon" id="status-icon">
+          <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm-1.2 14.4l-4.2-4.2 1.4-1.4 2.8 2.8 6-6 1.4 1.4-7.4 7.4z"/></svg>
+        </span>
+        <div class="status-text-col">
+          <div class="status-title-row">
+            <h2 id="status-title">检查中…</h2>
+            <span class="mode-badge" id="mode-badge"></span>
+          </div>
+          <div class="status-label" id="status-label">正在读取 memcomp 状态</div>
+        </div>
+      </div>
+
+      <div class="segment-section-label">概览</div>
+      <div class="home-segment-group">
+        <div class="home-segment-row">
+          <span class="segment-icon">
+            <svg viewBox="0 0 24 24"><path d="M4 6h16v12H4V6zm2 2v8h12V8H6zm2 2h3v4H8v-4zm5 0h3v4h-3v-4z"/></svg>
+          </span>
+          <div class="info-data"><span class="info-label">压缩算法</span><span class="info-value" id="home-comp">—</span></div>
+        </div>
+        <div class="home-segment-row">
+          <span class="segment-icon">
+            <svg viewBox="0 0 24 24"><path d="M5 4h14v16H5V4zm2 2v12h10V6H7zm1 1h3v3H8V7zm4 0h3v3h-3V7zm-4 4h3v3H8v-3zm4 0h3v3h-3v-3z"/></svg>
+          </span>
+          <div class="info-data"><span class="info-label">原始 / 压缩</span><span class="info-value" id="home-size">—</span></div>
+        </div>
+        <div class="home-segment-row">
+          <span class="segment-icon">
+            <svg viewBox="0 0 24 24"><path d="M4 19V5h2v14H4zm4 0V9h2v10H8zm4 0V3h2v16h-2zm4 0v-6h2v6h-2zm4 0V7h2v12h-2z"/></svg>
+          </span>
+          <div class="info-data"><span class="info-label">压缩比</span><span class="info-value" id="home-ratio">—</span></div>
+        </div>
+        <div class="home-segment-row">
+          <span class="segment-icon">
+            <svg viewBox="0 0 24 24"><path d="M12 3 4 7v6c0 5 3.4 8.4 8 9 4.6-.6 8-4 8-9V7l-8-4zm0 2.2 6 3V13c0 3.9-2.5 6.5-6 7.2C8.5 19.5 6 16.9 6 13V8.2l6-3z"/></svg>
+          </span>
+          <div class="info-data"><span class="info-label">压缩池占用</span><span class="info-value" id="home-pool">—</span></div>
+        </div>
+        <div class="home-segment-row">
+          <span class="segment-icon">
+            <svg viewBox="0 0 24 24"><path d="M4 5h16v14H4V5zm2 2v10h12V7H6zm2 2h8v2H8V9zm0 4h5v2H8v-2z"/></svg>
+          </span>
+          <div class="info-data"><span class="info-label">池上限</span><span class="info-value" id="home-limit">—</span></div>
+        </div>
+        <div class="home-segment-row">
+          <span class="segment-icon">
+            <svg viewBox="0 0 24 24"><path d="M4 5h16v14H4V5zm2 2v10h12V7H6zm3 2h6v2H9V9zm0 4h4v2H9v-2z"/></svg>
+          </span>
+          <div class="info-data"><span class="info-label">ZMS loop</span><span class="info-value" id="home-zms">—</span></div>
+        </div>
+        <div class="home-segment-row">
+          <span class="segment-icon">
+            <svg viewBox="0 0 24 24"><path d="M4 7h16v2H4V7zm0 4h10v2H4v-2zm0 4h16v2H4v-2z"/></svg>
+          </span>
+          <div class="info-data"><span class="info-label">kcompressd</span><span class="info-value" id="home-kcomp">—</span></div>
+        </div>
+      </div>
+
+      <div class="segment-section-label">设备</div>
+      <div class="home-segment-group">
+        <div class="home-segment-row">
+          <span class="segment-icon">
+            <svg viewBox="0 0 24 24"><path d="M7 2h10a2 2 0 012 2v16a2 2 0 01-2 2H7a2 2 0 01-2-2V4a2 2 0 012-2zm0 3v14h10V5H7zm4 15h2v1h-2v-1z"/></svg>
+          </span>
+          <div class="info-data"><span class="info-label">机型</span><span class="info-value" id="home-model">—</span></div>
+        </div>
+        <div class="home-segment-row">
+          <span class="segment-icon">
+            <svg viewBox="0 0 24 24"><path d="M4 5h16v14H4V5zm2 2v10h12V7H6zm2 2h8v2H8V9zm0 4h5v2H8v-2z"/></svg>
+          </span>
+          <div class="info-data"><span class="info-label">系统</span><span class="info-value" id="home-android">—</span></div>
+        </div>
+        <div class="home-segment-row">
+          <span class="segment-icon">
+            <svg viewBox="0 0 24 24"><path d="M9 3h6v2h2v3h2v4h-2v3h-2v2H9v-2H7v-3H5V8h2V5h2V3zm2 5v8h2V8h-2z"/></svg>
+          </span>
+          <div class="info-data"><span class="info-label">内核</span><span class="info-value" id="home-kernel">—</span></div>
+        </div>
+        <div class="home-segment-row">
+          <span class="segment-icon">
+            <svg viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.4 8.4-8 9-4.6-.6-8-4-8-9V7l8-4zm0 2.2L6 8v4c0 3.9 2.5 6.5 6 7.2 3.5-.7 6-3.3 6-7.2V8l-6-2.8z"/></svg>
+          </span>
+          <div class="info-data"><span class="info-label">模块版本</span><span class="info-value" id="home-version">—</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-dashboard" class="view-content">
+      <div class="header-title">仪表盘</div>
+      <div class="gauge-grid">
+        <div class="gauge-card">
+          <div class="gauge" id="gauge-ratio" style="--p:0"><div class="gauge-inner"><strong id="gauge-ratio-val">—</strong><span>压缩比</span></div></div>
+          <div class="gauge-foot" id="gauge-ratio-foot">原始 / 压缩</div>
+        </div>
+        <div class="gauge-card">
+          <div class="gauge gauge-blue" id="gauge-pool" style="--p:0"><div class="gauge-inner"><strong id="gauge-pool-val">—</strong><span>池占用</span></div></div>
+          <div class="gauge-foot" id="gauge-pool-foot">—</div>
+        </div>
+        <div class="gauge-card">
+          <div class="gauge gauge-green" id="gauge-swap" style="--p:0"><div class="gauge-inner"><strong id="gauge-swap-val">—</strong><span>Swap 使用</span></div></div>
+          <div class="gauge-foot" id="gauge-swap-foot">—</div>
+        </div>
+      </div>
+      <div class="dashboard-card">
+        <div class="dashboard-head"><span>实时明细</span><span class="dashboard-live">LIVE</span></div>
+        <div class="dashboard-grid">
+          <div class="dash-tile"><span>压缩后</span><strong id="dash-comp">—</strong></div>
+          <div class="dash-tile"><span>节省</span><strong id="dash-save">—</strong></div>
+          <div class="dash-tile"><span>池上限</span><strong id="dash-limit">—</strong></div>
+          <div class="dash-tile"><span>ZMS</span><strong id="dash-zms">—</strong></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-tune" class="view-content">
+      <div class="header-title">压缩设置</div>
+
+      <div class="segment-section-label">算法</div>
+      <div class="settings-segment-group">
+        <div class="segment-card setting-item">
+          <div class="setting-text">
+            <h3>当前压缩算法</h3>
+            <p id="tune-current">—</p>
+          </div>
+          <span class="system-chip" id="tune-chip">—</span>
+        </div>
+      </div>
+      <div class="button-row">
+        <button class="custom-tonal-btn" data-comp="zstd">切到 Zstd</button>
+        <button class="custom-tonal-btn" data-comp="lz4">切到 Lz4</button>
+      </div>
+
+      <div class="segment-section-label">压缩池上限</div>
+      <div class="settings-segment-group">
+        <div class="segment-card setting-item">
+          <div class="setting-text">
+            <h3>limit_mb</h3>
+            <p>0 = 不限制；超过上限后新压缩分配会回退</p>
+          </div>
+          <div class="md-text-field compact">
+            <input id="limit-input" type="number" min="0" step="128" inputmode="numeric" placeholder="0">
+          </div>
+        </div>
+      </div>
+      <button class="custom-tonal-btn" id="save-limit">保存上限</button>
+
+      <div class="segment-section-label">ZMS 后端</div>
+      <div class="settings-segment-group">
+        <div class="segment-card setting-item">
+          <div class="setting-text">
+            <h3>loop 镜像</h3>
+            <p id="zms-state">未启用</p>
+          </div>
+          <span class="system-chip" id="zms-chip">OFF</span>
+        </div>
+        <div class="segment-card setting-item">
+          <div class="setting-text">
+            <h3>镜像大小 (MiB)</h3>
+            <p>只准备 loop 和内核后端；不会自动写冷页</p>
+          </div>
+          <div class="md-text-field compact">
+            <input id="zms-mb-input" type="number" min="128" step="128" inputmode="numeric" placeholder="2048">
+          </div>
+        </div>
+      </div>
+      <div class="button-row">
+        <button class="custom-tonal-btn" id="zms-toggle">开启 loop</button>
+        <button class="custom-tonal-btn" id="save-zms">保存大小</button>
+      </div>
+      <p class="hint">需要 hddc8b+ 内核；开启后重启生效。内核还没消费 loop 时只会多一个空闲 loop。</p>
+
+      <div class="segment-section-label">内核参数</div>
+      <div class="home-segment-group">
+        <div class="home-segment-row">
+          <span class="segment-icon">
+            <svg viewBox="0 0 24 24"><path d="M4 7h16v2H4V7zm0 4h10v2H4v-2zm0 4h16v2H4v-2z"/></svg>
+          </span>
+          <div class="info-data"><span class="info-label">swappiness</span><span class="info-value" id="tune-swappiness">—</span></div>
+        </div>
+        <div class="home-segment-row">
+          <span class="segment-icon">
+            <svg viewBox="0 0 24 24"><path d="M4 17V7h2v10H4zm4 0V9h2v8H8zm4 0V4h2v13h-2zm4 0v-6h2v6h-2zm4 0V8h2v9h-2z"/></svg>
+          </span>
+          <div class="info-data"><span class="info-label">watermark_scale_factor</span><span class="info-value" id="tune-wsf">—</span></div>
+        </div>
+        <div class="home-segment-row">
+          <span class="segment-icon">
+            <svg viewBox="0 0 24 24"><path d="M5 5h14v14H5V5zm2 2v10h10V7H7zm2 2h6v2H9V9zm0 4h4v2H9v-2z"/></svg>
+          </span>
+          <div class="info-data"><span class="info-label">page-cluster</span><span class="info-value" id="tune-pc">—</span></div>
+        </div>
+        <div class="home-segment-row">
+          <span class="segment-icon">
+            <svg viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.4 8.4-8 9-4.6-.6-8-4-8-9V7l8-4zm0 2.2L6 8v4c0 3.9 2.5 6.5 6 7.2 3.5-.7 6-3.3 6-7.2V8l-6-2.8z"/></svg>
+          </span>
+          <div class="info-data"><span class="info-label">MGLRU</span><span class="info-value" id="tune-mglru">—</span></div>
+        </div>
+      </div>
+      <p class="hint">内核参数只读展示；修改请编辑 /data/adb/memcomp/sysctl.conf 后重启模块。</p>
+    </section>
+
+    <section id="view-logs" class="view-content">
+      <div class="header-title">日志</div>
+      <div class="button-row">
+        <button class="custom-tonal-btn" id="refresh-log">刷新日志</button>
+      </div>
+      <pre class="log" id="log">读取中…</pre>
+    </section>
+
+    <section id="view-options" class="view-content">
+      <div class="header-title">设置</div>
+
+      <div class="segment-section-label">外观</div>
+      <div class="settings-segment-group">
+        <div class="segment-card setting-item" data-theme-choice="system">
+          <div class="setting-text"><h3>跟随系统</h3><p>使用系统深浅色设置</p></div>
+          <span class="theme-dot" data-theme-dot="system"></span>
+        </div>
+        <div class="segment-card setting-item" data-theme-choice="light">
+          <div class="setting-text"><h3>浅色</h3><p>Material 3 浅色主题</p></div>
+          <span class="theme-dot" data-theme-dot="light"></span>
+        </div>
+        <div class="segment-card setting-item" data-theme-choice="dark">
+          <div class="setting-text"><h3>深色</h3><p>Material 3 深色主题</p></div>
+          <span class="theme-dot" data-theme-dot="dark"></span>
+        </div>
+      </div>
+
+      <div class="segment-section-label">模块</div>
+      <div class="home-segment-group">
+        <div class="home-segment-row">
+          <span class="segment-icon">
+            <svg viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.4 8.4-8 9-4.6-.6-8-4-8-9V7l8-4zm0 2.2L6 8v4c0 3.9 2.5 6.5 6 7.2 3.5-.7 6-3.3 6-7.2V8l-6-2.8z"/></svg>
+          </span>
+          <div class="info-data"><span class="info-label">模块版本</span><span class="info-value" id="opt-version">—</span></div>
+        </div>
+        <div class="home-segment-row">
+          <span class="segment-icon">
+            <svg viewBox="0 0 24 24"><path d="M4 6h16v12H4V6zm2 2v8h12V8H6zm2 2h3v4H8v-4zm5 0h3v4h-3v-4z"/></svg>
+          </span>
+          <div class="info-data"><span class="info-label">OSense 注入</span><span class="info-value" id="opt-osense">—</span></div>
+        </div>
+        <div class="home-segment-row">
+          <span class="segment-icon">
+            <svg viewBox="0 0 24 24"><path d="M4 5h16v14H4V5zm2 2v10h12V7H6zm2 4h8v2H8v-2z"/></svg>
+          </span>
+          <div class="info-data"><span class="info-label">模块目录</span><span class="info-value">/data/adb/modules/memcomp_manager</span></div>
+        </div>
+      </div>
+      <button class="custom-tonal-btn" id="refresh-options">刷新状态</button>
+      <p class="hint">OSense profile 由 NoMount 元模块在开机时注入；修改后需重启。</p>
+    </section>
+  </div>
+
+  <nav class="bottom-nav">
+    <div class="nav-item active" data-target="view-home">
+      <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M12 3 4 9v12h6v-7h4v7h6V9z"/></svg></span>
+      <span>主页</span>
+    </div>
+    <div class="nav-item" data-target="view-dashboard">
+      <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 019 9h-9V3zm-1 2.1A7 7 0 0011 19a7 7 0 006.9-6H11V5.1zM3 12a9 9 0 008 8.9V13H3v-1z"/></svg></span>
+      <span class="nav-label">仪表盘</span>
+    </div>
+    <div class="nav-item" data-target="view-tune">
+      <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg></span>
+      <span>压缩</span>
+    </div>
+    <div class="nav-item" data-target="view-logs">
+      <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M4 6h16v2H4V6zm0 5h16v2H4v-2zm0 5h16v2H4v-2z"/></svg></span>
+      <span>日志</span>
+    </div>
+    <div class="nav-item" data-target="view-options">
+      <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 100 8 4 4 0 000-8zm8.4 4c0-.3-.02-.6-.06-.9l2.1-1.6-2-3.4-2.5 1a7.7 7.7 0 00-1.6-.9L16 3h-4l-.4 2.7c-.6.2-1.1.5-1.6.9l-2.5-1-2 3.4 2.1 1.6c-.04.3-.06.6-.06.9s.02.6.06.9l-2.1 1.6 2 3.4 2.5-1c.5.4 1 .7 1.6.9L12 21h4l.4-2.7c.6-.2 1.1-.5 1.6-.9l2.5 1 2-3.4-2.1-1.6c.04-.3.06-.6.06-.9z"/></svg></span>
+      <span>设置</span>
+    </div>
+  </nav>
+</div>
+<div class="toast" id="toast" role="status"></div>
+</body>
+</html>
