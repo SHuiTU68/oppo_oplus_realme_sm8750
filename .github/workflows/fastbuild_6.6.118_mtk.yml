@@ -22,7 +22,7 @@ on:
           - 'lts-6.6.156'
           - 'lts-6.6.156-memcomp'
       sched_ext_enable:
-        description: '实验性: 为 lts-6.6.156 移植 sched_ext(SCX) 调度类(会关闭 hmbird 调度类; 不保证稳定/可开机, 仅供测试)'
+        description: '实验性: lts-6.6.156 同时编译 HMBIRD 与 sched_ext(SCX), 运行时二选一(默认 HMBIRD; 加载 scx 前先关闭 HMBIRD; 不保证稳定/可开机)'
         required: true
         type: boolean
         default: 'false'
@@ -243,7 +243,7 @@ jobs:
           fi
           echo "CCACHE_REAL_KEY=$CCACHE_REAL_KEY" >> $GITHUB_ENV
           if [[ "${{ inputs.sched_ext_enable }}" == "true" ]]; then
-            echo "CCACHE_REAL_KEY=$CCACHE_REAL_KEY-sched-ext" >> $GITHUB_ENV
+            echo "CCACHE_REAL_KEY=$CCACHE_REAL_KEY-sched-ext-coexist" >> $GITHUB_ENV
           fi
           if [[ "${{ inputs.zsmalloc_enable }}" == "true" ]]; then
             echo "CCACHE_REAL_KEY=$CCACHE_REAL_KEY-zsmalloc" >> $GITHUB_ENV
@@ -987,7 +987,7 @@ jobs:
           ./scripts/config --file arch/arm64/configs/gki_defconfig -d KSM -e UKSM
           grep -E 'CONFIG_(UKSM|KSM)' arch/arm64/configs/gki_defconfig
 
-      - name: 应用 sched_ext 实验补丁(仅 lts-6.6.156)
+      - name: 应用 sched_ext/HMBIRD 共存实验补丁(仅 lts-6.6.156)
         if: inputs.sched_ext_enable
         run: |
           cd kernel_workspace/common
@@ -997,10 +997,12 @@ jobs:
           fi
           echo "正在应用 sched_ext(SCX) 调度类移植补丁…"
           patch -p1 -F 3 < "$GITHUB_WORKSPACE/patches/sched_ext-6.6.156.patch"
-          sed -i 's/^CONFIG_HMBIRD_SCHED=y/# CONFIG_HMBIRD_SCHED is not set/' arch/arm64/configs/gki_defconfig
-          echo "# CONFIG_HMBIRD_SCHED is not set" >> arch/arm64/configs/gki_defconfig
-          echo "CONFIG_SCHED_CLASS_EXT=y" >> arch/arm64/configs/gki_defconfig
-          echo "CONFIG_EXT_GROUP_SCHED=y" >> arch/arm64/configs/gki_defconfig
+          echo "正在应用 HMBIRD/sched_ext 共存补丁…"
+          patch -p1 -F 3 < "$GITHUB_WORKSPACE/patches/sched_ext-hmbird-coexist.patch"
+          ./scripts/config --file arch/arm64/configs/gki_defconfig \
+            -e HMBIRD_SCHED -e SCHED_CLASS_EXT -e EXT_GROUP_SCHED
+          grep -E 'CONFIG_(HMBIRD_SCHED|SCHED_CLASS_EXT|EXT_GROUP_SCHED)' arch/arm64/configs/gki_defconfig
+          echo "共存构建：默认 HMBIRD；加载 scx 前先关闭 HMBIRD，卸载 scx 后再重新开启 HMBIRD。"
 
       - name: 应用 zsmalloc 实验补丁(仅 lts-6.6.156)
         if: inputs.zsmalloc_enable
@@ -1207,6 +1209,9 @@ jobs:
           if [[ "${{ inputs.sched_ext_enable }}" == "true" ]]; then
             if ! grep -q '^CONFIG_SCHED_CLASS_EXT=y' out/.config; then
               echo "错误：CONFIG_SCHED_CLASS_EXT 未生效，请确认 pahole/DEBUG_INFO_BTF 等依赖已满足"; exit 1
+            fi
+            if ! grep -q '^CONFIG_HMBIRD_SCHED=y' out/.config; then
+              echo "错误：CONFIG_HMBIRD_SCHED 未生效，共存构建需要 HMBIRD 与 sched_ext 同时启用"; exit 1
             fi
           fi &&
           if [[ "${{ inputs.zsmalloc_enable }}" == "true" ]]; then
