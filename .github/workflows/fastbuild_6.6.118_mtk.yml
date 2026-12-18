@@ -21,6 +21,7 @@ on:
           - 'oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra'
           - 'lts-6.6.156'
           - 'lts-6.6.156-memcomp'
+          - 'lts-6.6.165'
       sched_ext_enable:
         description: '实验性: 为 lts-6.6.156 移植 sched_ext(SCX) 调度类(会关闭 hmbird 调度类; 不保证稳定/可开机, 仅供测试)'
         required: true
