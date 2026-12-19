@@ -38,7 +38,7 @@ on:
         type: boolean
         default: 'false'
       ksu_type:
-        description: 'KernelSU分支(BakaSU/SukiSU Ultra/KernelSU Next/KSU(原版)/FinaSU/midori/无内置KSU,默认BakaSU)'
+        description: 'KernelSU分支(BakaSU/SukiSU Ultra/KernelSU Next/KSU(原版)/FinaSU/midori/MKSU/无内置KSU,默认BakaSU)'
         required: true
         type: choice
         default: 'bakasu'
@@ -49,6 +49,7 @@ on:
           - 'ksu'
           - 'finasu'
           - 'midori'
+          - 'mksu'
           - 'none'
       ksun_hook:
         description: 'KernelSU Next钩子模式(inline/hybrid走dev-susfs; manual/kprobes/syscall_table走legacy分支, 仅ksunext生效)'
@@ -170,6 +171,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       ksuver: ${{ steps.ksu_version.outputs.ksuver }}
+      mksu_commit: ${{ steps.ksu_version.outputs.mksu_commit }}
       ak3name: ${{ steps.create_zip.outputs.ak3name }}
     permissions:
       actions: write
@@ -578,6 +580,49 @@ jobs:
             fi
             echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
             echo "ksuver=$KSU_VERSION" >> $GITHUB_OUTPUT
+          elif [[ ${{ github.event.inputs.ksu_type }} == "mksu" ]]; then
+            echo "正在配置 MKSU (SHuiTU68/MKSU)..."
+            cd "$GITHUB_WORKSPACE/kernel_workspace"
+            rm -rf MKSU
+            # 管理器版本号依赖完整提交历史与 tag，故不使用浅克隆
+            git clone https://github.com/SHuiTU68/MKSU.git MKSU || { echo "::error::MKSU 源码克隆失败"; exit 1; }
+            [[ -f MKSU/kernel/Kbuild && -f MKSU/manager/gradlew ]] || { echo "::error::MKSU 源码结构不完整"; exit 1; }
+            KSU_VERSION=$(expr $(git -C MKSU rev-list --count HEAD) + 30000)
+            ln -sfn ../../MKSU/kernel ./common/drivers/kernelsu
+            grep -q "kernelsu" ./common/drivers/Makefile || printf "\nobj-\$(CONFIG_KSU) += kernelsu/\n" >> ./common/drivers/Makefile
+            grep -q 'source "drivers/kernelsu/Kconfig"' ./common/drivers/Kconfig || sed -i '/endmenu/i\source "drivers/kernelsu/Kconfig"' ./common/drivers/Kconfig
+            cd MKSU
+            # 源码以符号链接接入内核树，Kbuild 识别不到独立 git 仓库，这里显式写入版本号
+            sed -i "s|ccflags-y += -DKSU_VERSION=.*|ccflags-y += -DKSU_VERSION=${KSU_VERSION}|g" kernel/Kbuild
+            grep -Fq "ccflags-y += -DKSU_VERSION=${KSU_VERSION}" kernel/Kbuild || { echo "::error::MKSU 内核版本号写入失败"; exit 1; }
+            # 生成一次性签名证书：内核只信任与本次管理器 APK 匹配的证书
+            SIGN_DIR="$GITHUB_WORKSPACE/kernel_workspace/mksu-signing"
+            rm -rf "$SIGN_DIR"
+            mkdir -p "$SIGN_DIR"
+            MKSU_STORE_PASS=$(openssl rand -hex 24)
+            MKSU_KEY_PASS=$(openssl rand -hex 24)
+            keytool -genkeypair -alias mksu -keyalg RSA -keysize 2048 -validity 10000 \
+              -storetype JKS -storepass "$MKSU_STORE_PASS" -keypass "$MKSU_KEY_PASS" \
+              -dname "CN=MKSU CI Build" -keystore "$SIGN_DIR/key.jks" >/dev/null 2>&1
+            keytool -exportcert -alias mksu -keystore "$SIGN_DIR/key.jks" -storepass "$MKSU_STORE_PASS" \
+              -file "$RUNNER_TEMP/mksu-cert.der" >/dev/null 2>&1
+            [[ -s "$RUNNER_TEMP/mksu-cert.der" ]] || { echo "::error::MKSU 证书导出失败"; exit 1; }
+            MKSU_CERT_SIZE=$(printf '0x%04x' "$(stat -c%s "$RUNNER_TEMP/mksu-cert.der")")
+            MKSU_CERT_HASH=$(sha256sum "$RUNNER_TEMP/mksu-cert.der" | awk '{print $1}')
+            sed -i "s|^KSU_EXPECTED_SIZE ?= .*|KSU_EXPECTED_SIZE ?= ${MKSU_CERT_SIZE}|" kernel/Kbuild
+            sed -i "s|^KSU_EXPECTED_HASH ?= .*|KSU_EXPECTED_HASH ?= ${MKSU_CERT_HASH}|" kernel/Kbuild
+            grep -Fq "KSU_EXPECTED_SIZE ?= ${MKSU_CERT_SIZE}" kernel/Kbuild || { echo "::error::MKSU 证书大小写入失败"; exit 1; }
+            grep -Fq "KSU_EXPECTED_HASH ?= ${MKSU_CERT_HASH}" kernel/Kbuild || { echo "::error::MKSU 证书哈希写入失败"; exit 1; }
+            {
+              echo ""
+              echo "KEYSTORE_FILE=key.jks"
+              echo "KEYSTORE_PASSWORD=${MKSU_STORE_PASS}"
+              echo "KEY_ALIAS=mksu"
+              echo "KEY_PASSWORD=${MKSU_KEY_PASS}"
+            } > "$SIGN_DIR/signing.properties"
+            echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
+            echo "ksuver=$KSU_VERSION" >> $GITHUB_OUTPUT
+            echo "mksu_commit=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
           else
             echo "已选择无内置KernelSU模式，跳过KernelSU配置..."
           fi
@@ -742,20 +787,33 @@ jobs:
           cd kernel_workspace
           # SUSFS 功能开关与钩子方式解耦：所有 KSU 类型统一写入功能开关
           echo "CONFIG_KSU_SUSFS=y" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "CONFIG_KSU_SUSFS_SUS_PATH=y" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "CONFIG_KSU_SUSFS_SUS_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "CONFIG_KSU_SUSFS_SUS_KSTAT=y" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "CONFIG_KSU_SUSFS_TRY_UMOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "CONFIG_KSU_SUSFS_SPOOF_UNAME=y" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "CONFIG_KSU_SUSFS_ENABLE_LOG=y" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "CONFIG_KSU_SUSFS_OPEN_REDIRECT=y" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "CONFIG_KSU_SUSFS_SUS_MAP=y" >> ./common/arch/arm64/configs/gki_defconfig
+          if [[ ${{ github.event.inputs.ksu_type }} == "mksu" ]]; then
+            # MKSU 的 Kconfig 只保留了一部分 SUSFS 选项，未定义的项写进 defconfig 会产生告警
+            echo "CONFIG_KSU_SUSFS_SUS_PATH=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_KSU_SUSFS_SUS_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_KSU_SUSFS_SUS_KSTAT=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_KSU_SUSFS_SPOOF_UNAME=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_KSU_SUSFS_ENABLE_LOG=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_KSU_SUSFS_OPEN_REDIRECT=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_KSU_SUSFS_SUS_MAP=y" >> ./common/arch/arm64/configs/gki_defconfig
+          else
+            echo "CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_KSU_SUSFS_SUS_PATH=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_KSU_SUSFS_SUS_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_KSU_SUSFS_SUS_KSTAT=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_KSU_SUSFS_TRY_UMOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_KSU_SUSFS_SPOOF_UNAME=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_KSU_SUSFS_ENABLE_LOG=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_KSU_SUSFS_OPEN_REDIRECT=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_KSU_SUSFS_SUS_MAP=y" >> ./common/arch/arm64/configs/gki_defconfig
+          fi
           
       - name: 添加 KSU & 其他配置项
         run: |
@@ -791,6 +849,15 @@ jobs:
             # FinaSU 的 SUSFS 内联后端：由 SUSFS 内核补丁直接调用 ksu_handle_* 入口
             # (默认 choice 是 Tracepoint; 未开启时管理器会显示 Tracepoint Syscall Redirect)
             echo "CONFIG_KSU_HOOK_SUSFS_INLINE=y" >> ./common/arch/arm64/configs/gki_defconfig
+          fi
+          if [[ ${{ github.event.inputs.ksu_type }} == "mksu" ]]; then
+            # MKSU v3：开启 SUSFS 时必须使用内联钩子，SUSFS 内核补丁会直接调用 ksu_handle_* 入口
+            if [[ "${{ github.event.inputs.susfs_enable }}" == "true" ]]; then
+              echo "CONFIG_KSU_HOOK_SUSFS_INLINE=y" >> ./common/arch/arm64/configs/gki_defconfig
+            else
+              echo "CONFIG_KSU_HOOK_TRACEPOINT=y" >> ./common/arch/arm64/configs/gki_defconfig
+            fi
+            echo "CONFIG_KPROBES=y" >> ./common/arch/arm64/configs/gki_defconfig
           fi
           if [[ ${{ github.event.inputs.ksu_type }} == "ksunext" ]]; then
             case "${{ github.event.inputs.ksun_hook }}" in
@@ -1203,6 +1270,11 @@ jobs:
           sudo rm -rf /usr/local/lib/android &
           sudo rm -rf /opt/ghc &
           sudo rm -rf /opt/hostedtoolcache/CodeQL &
+          # MKSU 的 preinit 接口与 SUSFS 补丁期望的 ksu_setup_preinit_file 不同，禁用补丁中的 preinit 调用
+          EXTRA_KCFLAGS=""
+          if [[ "${{ inputs.ksu_type }}" == "mksu" && "${{ inputs.susfs_enable }}" == "true" ]]; then
+            EXTRA_KCFLAGS="KCFLAGS+=-DKSU_NO_PREINIT"
+          fi
           make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="ccache clang" LD="ld.lld" HOSTLD=ld.lld O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error gki_defconfig &&
           if [[ "${{ inputs.sched_ext_enable }}" == "true" ]]; then
             if ! grep -q '^CONFIG_SCHED_CLASS_EXT=y' out/.config; then
@@ -1222,7 +1294,7 @@ jobs:
               echo "错误：CONFIG_NOMOUNT 未生效"; exit 1
             fi
           fi &&
-          make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="$(pwd)/cc-wrapper" LD="$(pwd)/ld-wrapper" HOSTLD=ld.lld O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error Image
+          make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="$(pwd)/cc-wrapper" LD="$(pwd)/ld-wrapper" HOSTLD=ld.lld O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error $EXTRA_KCFLAGS Image
           
           # 编译后时间劫持二次校验
           echo "--- 编译后环境时间: $(LD_PRELOAD=$PRELOAD_LIBS date) ---"
@@ -1277,6 +1349,8 @@ jobs:
             KSU_TYPENAME="FinaSU"
           elif [[ ${{ github.event.inputs.ksu_type }} == "midori" ]]; then
             KSU_TYPENAME="KSUMidori"
+          elif [[ ${{ github.event.inputs.ksu_type }} == "mksu" ]]; then
+            KSU_TYPENAME="MKSU"
           else
             KSU_TYPENAME="none"
           fi
@@ -1351,6 +1425,14 @@ jobs:
           echo "modname=$MODULE_ZIP" >> "$GITHUB_OUTPUT"
           echo "已生成 $MODULE_ZIP"
 
+      - name: 上传 MKSU 签名材料
+        if: inputs.ksu_type == 'mksu'
+        uses: actions/upload-artifact@v7
+        with:
+          name: mksu-signing
+          path: ${{ github.workspace }}/kernel_workspace/mksu-signing/
+          archive: true
+
       - name: 上传 Ccache 调试日志
         if: always() && inputs.ccache_debug
         uses: actions/upload-artifact@v7
@@ -1391,8 +1473,73 @@ jobs:
             ${{ github.workspace }}/kernel_workspace/memcomp_manager_*.zip
           archive: true
 
-  release:
+  mksu_manager:
     needs: build
+    if: inputs.ksu_type == 'mksu'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: 下载 MKSU 签名材料
+        uses: actions/download-artifact@v8
+        with:
+          name: mksu-signing
+          path: mksu-signing
+
+      - name: 克隆 MKSU 源码（与内核构建同一提交）
+        run: |
+          git clone https://github.com/SHuiTU68/MKSU.git MKSU
+          cd MKSU
+          git checkout "${{ needs.build.outputs.mksu_commit }}"
+
+      - name: 配置 Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: 构建 MKSU 管理器 APK
+        run: |
+          set -e
+          cd MKSU
+          cp ../mksu-signing/key.jks manager/key.jks
+          cat ../mksu-signing/signing.properties >> manager/gradle.properties
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$SDKMANAGER" ]]; then
+            echo "::error::未找到 sdkmanager: $SDKMANAGER"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" --install "platforms;android-37.2" "build-tools;37.0.0" "ndk;30.0.16248370"
+          export ANDROID_NDK_HOME="$SDK_ROOT/ndk/30.0.16248370"
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            source "$HOME/.cargo/env"
+          fi
+          rustup toolchain install stable --profile minimal
+          rustup target add --toolchain stable aarch64-linux-android
+          source .github/scripts/setup-rust-build.sh aarch64-linux-android 26
+          cargo +stable build --target aarch64-linux-android --release --manifest-path userspace/ksud/Cargo.toml
+          mkdir -p manager/app/src/main/jniLibs/arm64-v8a
+          cp target/aarch64-linux-android/release/ksud manager/app/src/main/jniLibs/arm64-v8a/libksud.so
+          cd manager
+          ./gradlew --no-daemon clean assembleRelease
+          APK=$(find app/build/outputs/apk/release -maxdepth 1 -name "*.apk" | head -n 1)
+          [[ -n "$APK" ]] || { echo "::error::未生成 MKSU 管理器 APK"; exit 1; }
+          cp "$APK" "$GITHUB_WORKSPACE/MKSU_Manager_${{ needs.build.outputs.ksuver }}.apk"
+          ls -lh "$GITHUB_WORKSPACE/MKSU_Manager_${{ needs.build.outputs.ksuver }}.apk"
+
+      - name: 上传 MKSU 管理器 APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: mksu-manager
+          path: ${{ github.workspace }}/MKSU_Manager_*.apk
+          archive: true
+
+  release:
+    needs: [build, mksu_manager]
+    if: always() && needs.build.result == 'success' && (needs.mksu_manager.result == 'success' || inputs.ksu_type != 'mksu')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -1404,6 +1551,13 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: ${{ needs.build.outputs.ak3name }}
+          path: ./release_zips
+
+      - name: 下载 MKSU 管理器 APK
+        if: inputs.ksu_type == 'mksu'
+        uses: actions/download-artifact@v8
+        with:
+          name: mksu-manager
           path: ./release_zips
 
       - name: 设置环境变量
@@ -1437,6 +1591,8 @@ jobs:
             KSU_TYPENAME="FinaSU"
           elif [[ ${{ github.event.inputs.ksu_type }} == "midori" ]]; then
             KSU_TYPENAME="KernelSU (midori/${{ github.event.inputs.midori_hook }})"
+          elif [[ ${{ github.event.inputs.ksu_type }} == "mksu" ]]; then
+            KSU_TYPENAME="MKSU"
           else
             KSU_TYPENAME="无内置KSU"
           fi
@@ -1454,6 +1610,7 @@ jobs:
           - 机型：欧加真天玑9400+通用 ${{ env.KERNEL_VERSION }}.${{ env.SUB_VERSION }} 内核（基于一加Ace5 Ultra ${{ env.KERNEL_VERSION }}.${{ env.SUB_VERSION }} 版官方OKI源码）
           - KSU分支：${{ env.KSU_TYPENAME }}
           - 配套模块：memcomp_manager_*.zip（与内核同后缀，刷完内核后安装）
+          ${{ github.event.inputs.ksu_type == 'mksu' && '- MKSU管理器：MKSU_Manager_*.apk（随 Release 附件提供，与本次内核签名匹配；升级时需先卸载旧管理器）' || '' }}
           - susfs支持：${{ github.event.inputs.susfs_enable }}
           - KPM支持 ：${{ github.event.inputs.kpm_enable }}
           - LZ4支持：${{ github.event.inputs.lz4_enable }}
@@ -1486,9 +1643,12 @@ jobs:
           #### ※※※刷写内核有风险，为防止出现意外导致手机变砖，在刷入内核前请务必用[KernelFlasher](https://github.com/capntrips/KernelFlasher)等软件备份boot等关键启动分区!※※※
           EOF
 
+          RELEASE_FILES=(release_zips/AnyKernel3_*.zip release_zips/memcomp_manager_*.zip)
+          if [[ "${{ github.event.inputs.ksu_type }}" == "mksu" ]]; then
+            RELEASE_FILES+=(release_zips/MKSU_Manager_*.apk)
+          fi
           gh release create "${{ env.TAG_HEAD }}-${{ env.TIME }}" \
             --repo "${{ github.repository }}" \
             --title "${{ env.TAG_HEAD }}-${{ env.FULL_VERSION }}" \
             --notes-file release_notes.md \
-            release_zips/AnyKernel3_*.zip \
-            release_zips/memcomp_manager_*.zip
+            "${RELEASE_FILES[@]}"
