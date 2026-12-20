@@ -170,8 +170,8 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     outputs:
-      ksuver: ${{ steps.ksu_version.outputs.ksuver }}
-      mksu_commit: ${{ steps.ksu_version.outputs.mksu_commit }}
+      ksuver: ${{ steps.ksu_version.outputs.ksuver || steps.ksu_version_extra.outputs.ksuver }}
+      mksu_commit: ${{ steps.ksu_version_extra.outputs.mksu_commit }}
       ak3name: ${{ steps.create_zip.outputs.ak3name }}
     permissions:
       actions: write
@@ -537,7 +537,14 @@ jobs:
             sed -i 's/^KSU_EXPECTED_HASH := .*/KSU_EXPECTED_HASH := 2d89b50aaf1db013c2b6738f973f48b62ea21a3a8d7216bfec3521065d448458/' kernel/Kbuild
             echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
             echo "ksuver=$KSU_VERSION" >> $GITHUB_OUTPUT
-          elif [[ ${{ github.event.inputs.ksu_type }} == "midori" ]]; then
+          fi
+
+      - name: 添加KernelSU (midori/MKSU)
+        id: ksu_version_extra
+        if: inputs.ksu_type == 'midori' || inputs.ksu_type == 'mksu'
+        run: |
+          cd kernel_workspace
+          if [[ ${{ github.event.inputs.ksu_type }} == "midori" ]]; then
             MIDORI_HOOK="${{ github.event.inputs.midori_hook }}"
             MIDORI_BRANCH="main"
             if [[ "$MIDORI_HOOK" != "kprobes" ]]; then
@@ -580,7 +587,7 @@ jobs:
             fi
             echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
             echo "ksuver=$KSU_VERSION" >> $GITHUB_OUTPUT
-          elif [[ ${{ github.event.inputs.ksu_type }} == "mksu" ]]; then
+          else
             echo "正在配置 MKSU (SHuiTU68/MKSU)..."
             cd "$GITHUB_WORKSPACE/kernel_workspace"
             rm -rf MKSU
@@ -593,8 +600,6 @@ jobs:
             echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
             echo "ksuver=$KSU_VERSION" >> $GITHUB_OUTPUT
             echo "mksu_commit=$(git -C MKSU rev-parse HEAD)" >> $GITHUB_OUTPUT
-          else
-            echo "已选择无内置KernelSU模式，跳过KernelSU配置..."
           fi
 
       - name: 生成 MKSU 签名证书(可选)
