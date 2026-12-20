@@ -584,48 +584,53 @@ jobs:
             echo "正在配置 MKSU (SHuiTU68/MKSU)..."
             cd "$GITHUB_WORKSPACE/kernel_workspace"
             rm -rf MKSU
-            # 管理器版本号依赖完整提交历史与 tag，故不使用浅克隆
             git clone https://github.com/SHuiTU68/MKSU.git MKSU || { echo "::error::MKSU 源码克隆失败"; exit 1; }
             [[ -f MKSU/kernel/Kbuild && -f MKSU/manager/gradlew ]] || { echo "::error::MKSU 源码结构不完整"; exit 1; }
             KSU_VERSION=$(expr $(git -C MKSU rev-list --count HEAD) + 30000)
             ln -sfn ../../MKSU/kernel ./common/drivers/kernelsu
             grep -q "kernelsu" ./common/drivers/Makefile || printf "\nobj-\$(CONFIG_KSU) += kernelsu/\n" >> ./common/drivers/Makefile
             grep -q 'source "drivers/kernelsu/Kconfig"' ./common/drivers/Kconfig || sed -i '/endmenu/i\source "drivers/kernelsu/Kconfig"' ./common/drivers/Kconfig
-            cd MKSU
-            # 源码以符号链接接入内核树，Kbuild 识别不到独立 git 仓库，这里显式写入版本号
-            sed -i "s|ccflags-y += -DKSU_VERSION=.*|ccflags-y += -DKSU_VERSION=${KSU_VERSION}|g" kernel/Kbuild
-            grep -Fq "ccflags-y += -DKSU_VERSION=${KSU_VERSION}" kernel/Kbuild || { echo "::error::MKSU 内核版本号写入失败"; exit 1; }
-            # 生成一次性签名证书：内核只信任与本次管理器 APK 匹配的证书
-            SIGN_DIR="$GITHUB_WORKSPACE/kernel_workspace/mksu-signing"
-            rm -rf "$SIGN_DIR"
-            mkdir -p "$SIGN_DIR"
-            MKSU_STORE_PASS=$(openssl rand -hex 24)
-            MKSU_KEY_PASS=$(openssl rand -hex 24)
-            keytool -genkeypair -alias mksu -keyalg RSA -keysize 2048 -validity 10000 \
-              -storetype JKS -storepass "$MKSU_STORE_PASS" -keypass "$MKSU_KEY_PASS" \
-              -dname "CN=MKSU CI Build" -keystore "$SIGN_DIR/key.jks" >/dev/null 2>&1
-            keytool -exportcert -alias mksu -keystore "$SIGN_DIR/key.jks" -storepass "$MKSU_STORE_PASS" \
-              -file "$RUNNER_TEMP/mksu-cert.der" >/dev/null 2>&1
-            [[ -s "$RUNNER_TEMP/mksu-cert.der" ]] || { echo "::error::MKSU 证书导出失败"; exit 1; }
-            MKSU_CERT_SIZE=$(printf '0x%04x' "$(stat -c%s "$RUNNER_TEMP/mksu-cert.der")")
-            MKSU_CERT_HASH=$(sha256sum "$RUNNER_TEMP/mksu-cert.der" | awk '{print $1}')
-            sed -i "s|^KSU_EXPECTED_SIZE ?= .*|KSU_EXPECTED_SIZE ?= ${MKSU_CERT_SIZE}|" kernel/Kbuild
-            sed -i "s|^KSU_EXPECTED_HASH ?= .*|KSU_EXPECTED_HASH ?= ${MKSU_CERT_HASH}|" kernel/Kbuild
-            grep -Fq "KSU_EXPECTED_SIZE ?= ${MKSU_CERT_SIZE}" kernel/Kbuild || { echo "::error::MKSU 证书大小写入失败"; exit 1; }
-            grep -Fq "KSU_EXPECTED_HASH ?= ${MKSU_CERT_HASH}" kernel/Kbuild || { echo "::error::MKSU 证书哈希写入失败"; exit 1; }
-            {
-              echo ""
-              echo "KEYSTORE_FILE=key.jks"
-              echo "KEYSTORE_PASSWORD=${MKSU_STORE_PASS}"
-              echo "KEY_ALIAS=mksu"
-              echo "KEY_PASSWORD=${MKSU_KEY_PASS}"
-            } > "$SIGN_DIR/signing.properties"
             echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
             echo "ksuver=$KSU_VERSION" >> $GITHUB_OUTPUT
-            echo "mksu_commit=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
+            echo "mksu_commit=$(git -C MKSU rev-parse HEAD)" >> $GITHUB_OUTPUT
           else
             echo "已选择无内置KernelSU模式，跳过KernelSU配置..."
           fi
+
+      - name: 生成 MKSU 签名证书(可选)
+        if: inputs.ksu_type == 'mksu'
+        run: |
+          set -e
+          cd "$GITHUB_WORKSPACE/kernel_workspace/MKSU"
+          # 源码以符号链接接入内核树，Kbuild 识别不到独立 git 仓库，这里显式写入版本号
+          sed -i "s|ccflags-y += -DKSU_VERSION=.*|ccflags-y += -DKSU_VERSION=${KSUVER}|g" kernel/Kbuild
+          grep -Fq "ccflags-y += -DKSU_VERSION=${KSUVER}" kernel/Kbuild || { echo "::error::MKSU 内核版本号写入失败"; exit 1; }
+          # 生成一次性签名证书：内核只信任与本次管理器 APK 匹配的证书
+          SIGN_DIR="$GITHUB_WORKSPACE/kernel_workspace/mksu-signing"
+          rm -rf "$SIGN_DIR"
+          mkdir -p "$SIGN_DIR"
+          MKSU_STORE_PASS=$(openssl rand -hex 24)
+          MKSU_KEY_PASS=$(openssl rand -hex 24)
+          keytool -genkeypair -alias mksu -keyalg RSA -keysize 2048 -validity 10000 \
+            -storetype JKS -storepass "$MKSU_STORE_PASS" -keypass "$MKSU_KEY_PASS" \
+            -dname "CN=MKSU CI Build" -keystore "$SIGN_DIR/key.jks" >/dev/null 2>&1
+          keytool -exportcert -alias mksu -keystore "$SIGN_DIR/key.jks" -storepass "$MKSU_STORE_PASS" \
+            -file "$RUNNER_TEMP/mksu-cert.der" >/dev/null 2>&1
+          [[ -s "$RUNNER_TEMP/mksu-cert.der" ]] || { echo "::error::MKSU 证书导出失败"; exit 1; }
+          MKSU_CERT_SIZE=$(printf '0x%04x' "$(stat -c%s "$RUNNER_TEMP/mksu-cert.der")")
+          MKSU_CERT_HASH=$(sha256sum "$RUNNER_TEMP/mksu-cert.der" | awk '{print $1}')
+          sed -i "s|^KSU_EXPECTED_SIZE ?= .*|KSU_EXPECTED_SIZE ?= ${MKSU_CERT_SIZE}|" kernel/Kbuild
+          sed -i "s|^KSU_EXPECTED_HASH ?= .*|KSU_EXPECTED_HASH ?= ${MKSU_CERT_HASH}|" kernel/Kbuild
+          grep -Fq "KSU_EXPECTED_SIZE ?= ${MKSU_CERT_SIZE}" kernel/Kbuild || { echo "::error::MKSU 证书大小写入失败"; exit 1; }
+          grep -Fq "KSU_EXPECTED_HASH ?= ${MKSU_CERT_HASH}" kernel/Kbuild || { echo "::error::MKSU 证书哈希写入失败"; exit 1; }
+          {
+            echo ""
+            echo "KEYSTORE_FILE=key.jks"
+            echo "KEYSTORE_PASSWORD=${MKSU_STORE_PASS}"
+            echo "KEY_ALIAS=mksu"
+            echo "KEY_PASSWORD=${MKSU_KEY_PASS}"
+          } > "$SIGN_DIR/signing.properties"
+          echo "已生成 MKSU 签名证书"
 
       - name: 应用 NoMount 补丁(可选)
         if: inputs.nomount_enable
