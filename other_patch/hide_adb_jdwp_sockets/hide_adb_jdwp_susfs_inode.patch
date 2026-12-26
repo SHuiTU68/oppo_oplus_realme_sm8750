@@ -1,0 +1,34 @@
+diff --git a/fs/susfs.c b/fs/susfs.c
+index 601426e..3d0cf5f 100644
+--- a/fs/susfs.c
++++ b/fs/susfs.c
+@@ -27,6 +27,7 @@
+ #include <linux/string.h>
+ #include <linux/hash.h>
+ #include <linux/susfs.h>
++#include <linux/hide_adb_jdwp.h>
+ #include "fuse/fuse_i.h"
+ #include "mount.h"
+ 
+@@ -365,6 +366,21 @@ __attribute__((hot)) bool susfs_is_inode_sus_path(struct inode *inode)
+ 	uid_t uid = current_uid().val % 100000;
+ 	struct fuse_inode *fi = NULL;
+ 
++	if (unlikely(S_ISSOCK(inode->i_mode) && hide_adb_jdwp_is_app_uid())) {
++		struct dentry *dentry;
++
++		rcu_read_lock();
++		dentry = hlist_entry_safe(READ_ONCE(inode->i_dentry.first),
++					  struct dentry, d_u.d_alias);
++		if (dentry && !strcmp(dentry->d_name.name, "adbd") &&
++		    dentry->d_parent &&
++		    !strcmp(dentry->d_parent->d_name.name, "socket")) {
++			rcu_read_unlock();
++			return true;
++		}
++		rcu_read_unlock();
++	}
++
+ 	if (uid < 10000) {
+ 		return false;
+ 	}

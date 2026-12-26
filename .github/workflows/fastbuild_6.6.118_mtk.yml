@@ -88,7 +88,12 @@ on:
         type: boolean
         default: 'true'
       hide_adb_jdwp:
-        description: '是否隐藏 adb/jdwp 相关 unix socket(自选项, 依赖 SUSFS: 必须同时开启 susfs_enable)'
+        description: '是否隐藏 adb/jdwp 相关 unix socket(自选项, 不依赖 SUSFS 可独立开启; 同时开启 susfs_enable 时额外做 inode 级隐藏)'
+        required: true
+        type: boolean
+        default: 'false'
+      oplus_plc_enable:
+        description: '是否应用 OPLUS PLC(旁路充电)启用与切换修复补丁(仅 5.10 sm8475 / 5.15 sm8550 的 OPLUS V1 充电器内核生效, 其他内核不会启用该功能)'
         required: true
         type: boolean
         default: 'false'
@@ -336,13 +341,9 @@ jobs:
         run: |
           # 进入内核工作目录
           cd kernel_workspace
-          # hide_adb_jdwp 依赖 SUSFS 内核代码；提前校验，避免步骤被跳过而静默失效
-          if [[ "${{ github.event.inputs.hide_adb_jdwp }}" == "true" && "${{ github.event.inputs.susfs_enable }}" != "true" ]]; then
-            echo "::error::hide_adb_jdwp 依赖 SUSFS，请同时开启 susfs_enable"
-            exit 1
-          fi
+          # hide_adb_jdwp 已不依赖 SUSFS；仅要求内核内置 KernelSU
           if [[ "${{ github.event.inputs.hide_adb_jdwp }}" == "true" && "${{ github.event.inputs.ksu_type }}" == "none" ]]; then
-            echo "::error::hide_adb_jdwp 需要内核内置 KernelSU 与 SUSFS，不能选择 ksu_type=none"
+            echo "::error::hide_adb_jdwp 需要内核内置 KernelSU，不能选择 ksu_type=none"
             exit 1
           fi
           if [[ ${{ github.event.inputs.ksu_type }} == "sukisu" || ${{ github.event.inputs.ksu_type }} == "bakasu" ]]; then
@@ -658,9 +659,6 @@ jobs:
         if: inputs.susfs_enable
         run: |
           cd kernel_workspace
-          if [[ "${{ github.event.inputs.hide_adb_jdwp }}" == "true" ]]; then
-            wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/hide_adb_jdwp_sockets/hide_adb_jdwp_sockets.patch -O "$RUNNER_TEMP/hide_adb_jdwp_sockets.patch"
-          fi
           if [[ ${{ github.event.inputs.ksu_type }} != "none" && ${{ github.event.inputs.ksu_type }} != "midori" ]]; then
             echo "正在添加上游 susfs 补丁..."
             rm -rf susfs4ksu
@@ -707,12 +705,6 @@ jobs:
             grep -q 'susfs_has_sus_type' fs/susfs.c || { echo "::error::SUSFS SELinux sus_type 快路径未生效"; exit 1; }
             grep -q 'susfs_has_avd_rules' fs/susfs.c || { echo "::error::SUSFS SELinux avd 快路径未生效"; exit 1; }
             patch -p1 -N -F 3 < 69_hide_stuff.patch || true
-            # 自选项：隐藏 adb/jdwp unix socket(依赖 SUSFS susfs_is_current_app_uid)
-            if [[ "${{ github.event.inputs.hide_adb_jdwp }}" == "true" ]]; then
-              echo "正在应用 adb/jdwp socket 隐藏补丁..."
-              patch -p1 -N -F 3 < "$RUNNER_TEMP/hide_adb_jdwp_sockets.patch" || { echo "::error::hide_adb_jdwp_sockets 补丁应用失败"; exit 1; }
-              grep -q 'susfs_is_hidden_adb_jdwp_addr' net/unix/af_unix.c || { echo "::error::adb/jdwp socket 隐藏补丁未生效"; exit 1; }
-            fi
             # BakaSU tracepoint + SUSFS：关闭上游补丁里的 KSU 内联入口，避免与 tracepoint 重复挂钩
             if [[ ( "${{ github.event.inputs.ksu_type }}" == "bakasu" || "${{ github.event.inputs.ksu_type }}" == "sukisu" ) && "${{ github.event.inputs.bakasu_hook }}" == "tracepoint" ]]; then
               python3 "$RUNNER_TEMP/gate_inline_hooks.py" .
@@ -737,12 +729,6 @@ jobs:
             bash "$RUNNER_TEMP/susfs_deinlined.sh" ./susfs4ksu/kernel_patches/50_add_susfs_in_gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch "$RUNNER_TEMP/deinlined.patch"
             cd ./common
             patch -p1 -F 3 < "$RUNNER_TEMP/deinlined.patch"
-            # 自选项：隐藏 adb/jdwp unix socket(依赖 SUSFS susfs_is_current_app_uid)
-            if [[ "${{ github.event.inputs.hide_adb_jdwp }}" == "true" ]]; then
-              echo "正在应用 adb/jdwp socket 隐藏补丁..."
-              patch -p1 -N -F 3 < "$RUNNER_TEMP/hide_adb_jdwp_sockets.patch" || { echo "::error::hide_adb_jdwp_sockets 补丁应用失败"; exit 1; }
-              grep -q 'susfs_is_hidden_adb_jdwp_addr' net/unix/af_unix.c || { echo "::error::adb/jdwp socket 隐藏补丁未生效"; exit 1; }
-            fi
           else
             echo "已选择无内置KernelSU模式，跳过susfs配置..."
           fi
@@ -752,7 +738,32 @@ jobs:
             cd ./KernelSU
             patch -p1 -F 3 < 10_enable_susfs_for_ksu.patch || true
           fi
-          
+
+      - name: 应用 adb/jdwp socket 隐藏补丁
+        if: inputs.hide_adb_jdwp
+        run: |
+          cd kernel_workspace/common
+          echo "正在应用 adb/jdwp socket 隐藏补丁..."
+          wget -q "https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/hide_adb_jdwp_sockets/hide_adb_jdwp_sockets.patch" -O "$RUNNER_TEMP/hide_adb_jdwp_sockets.patch"
+          patch -p1 -N -F 3 < "$RUNNER_TEMP/hide_adb_jdwp_sockets.patch" || { echo "::error::hide_adb_jdwp_sockets 补丁应用失败"; exit 1; }
+          grep -q 'hide_adb_jdwp_is_app_uid' fs/readdir.c || { echo "::error::adb/jdwp socket 隐藏补丁未生效(readdir)"; exit 1; }
+          grep -q 'hide_adb_jdwp_is_hidden_addr' net/unix/af_unix.c || { echo "::error::adb/jdwp socket 隐藏补丁未生效(af_unix)"; exit 1; }
+          if [[ "${{ github.event.inputs.susfs_enable }}" == "true" ]]; then
+            wget -q "https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/hide_adb_jdwp_sockets/hide_adb_jdwp_susfs_inode.patch" -O "$RUNNER_TEMP/hide_adb_jdwp_susfs_inode.patch"
+            patch -p1 -N -F 3 < "$RUNNER_TEMP/hide_adb_jdwp_susfs_inode.patch" || { echo "::error::hide_adb_jdwp SUSFS inode 隐藏补丁应用失败"; exit 1; }
+            grep -q 'hide_adb_jdwp_is_app_uid' fs/susfs.c || { echo "::error::adb/jdwp socket 隐藏补丁未生效(susfs)"; exit 1; }
+          fi
+
+      - name: 应用 OPLUS PLC 充电补丁
+        if: inputs.oplus_plc_enable
+        run: |
+          cd kernel_workspace/common
+          echo "正在应用 OPLUS PLC 充电补丁..."
+          wget -q "https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/0002-misc-oplus-plc-enable.patch" -O "$RUNNER_TEMP/0002-misc-oplus-plc-enable.patch"
+          patch -p1 -N -F 3 < "$RUNNER_TEMP/0002-misc-oplus-plc-enable.patch" || { echo "::error::OPLUS PLC 补丁应用失败"; exit 1; }
+          grep -q 'config OPLUS_PLC_ENABLE' drivers/misc/Kconfig || { echo "::error::OPLUS PLC 补丁未生效"; exit 1; }
+          echo "OPLUS PLC 补丁应用完成(仅 5.10/5.15 内核会启用该功能)"
+
       - name: 应用lz4 1.11.1 & zstd 1.6.0补丁（memcomp 兼容）
         if: inputs.lz4_enable
         run: |
