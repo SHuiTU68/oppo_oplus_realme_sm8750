@@ -1147,7 +1147,7 @@ diff -ruN a/lib/lz4/Makefile b/lib/lz4/Makefile
 +obj-$(CONFIG_ARM64) += $(addprefix lz4armv8/, lz4accel.o lz4armv8.o)
 diff -ruN a/lib/lz4/lz4.c b/lib/lz4/lz4.c
 --- a/lib/lz4/lz4.c	1970-01-01 08:00:00.000000000 +0800
-+++ b/lib/lz4/lz4.c	2026-12-26 12:04:58.569775204 +0800
++++ b/lib/lz4/lz4.c	2026-12-26 12:20:36.979604348 +0800
 @@ -0,0 +1,4198 @@
 +/*
 +   LZ4 - Fast LZ compression algorithm
@@ -1310,7 +1310,7 @@ diff -ruN a/lib/lz4/lz4.c b/lib/lz4/lz4.c
 + * which may make public functions static (such as an import into the Linux kernel) */
 +#ifndef LZ4_SEPARATE_FUNCTION
 +#if (defined(__GNUC__) || defined(__clang__)) && !defined(LZ4_CUSTOM_VISIBILITY)
-+#define LZ4_SEPARATE_FUNCTION static __attribute__((noinline, used))
++#define LZ4_SEPARATE_FUNCTION static __attribute__((__noinline__, used))
 +#else
 +#define LZ4_SEPARATE_FUNCTION LZ4_FORCE_NOINLINE
 +#endif
@@ -5349,7 +5349,7 @@ diff -ruN a/lib/lz4/lz4.c b/lib/lz4/lz4.c
 +#endif /* !LZ4_COMMONDEFS_ONLY */
 diff -ruN a/lib/lz4/lz4.h b/lib/lz4/lz4.h
 --- a/lib/lz4/lz4.h	1970-01-01 08:00:00.000000000 +0800
-+++ b/lib/lz4/lz4.h	2026-12-26 12:04:58.570775209 +0800
++++ b/lib/lz4/lz4.h	2026-12-26 12:20:36.979604348 +0800
 @@ -0,0 +1,985 @@
 +/*
 + *  LZ4 - Fast LZ compression algorithm
@@ -8685,7 +8685,7 @@ diff -ruN a/lib/lz4/lz4defs.h b/lib/lz4/lz4defs.h
 -#endif
 diff -ruN a/lib/lz4/lz4hc.c b/lib/lz4/lz4hc.c
 --- a/lib/lz4/lz4hc.c	1970-01-01 08:00:00.000000000 +0800
-+++ b/lib/lz4/lz4hc.c	2026-12-26 12:04:58.570775209 +0800
++++ b/lib/lz4/lz4hc.c	2026-12-26 12:20:36.979604348 +0800
 @@ -0,0 +1,2983 @@
 +/*
 +    LZ4 HC - High Compression Mode of LZ4
@@ -11672,7 +11672,7 @@ diff -ruN a/lib/lz4/lz4hc.c b/lib/lz4/lz4hc.c
 +EXPORT_SYMBOL(LZ4_compress_HC_continue);
 diff -ruN a/lib/lz4/lz4hc.h b/lib/lz4/lz4hc.h
 --- a/lib/lz4/lz4hc.h	1970-01-01 08:00:00.000000000 +0800
-+++ b/lib/lz4/lz4hc.h	2026-12-26 12:04:58.570775209 +0800
++++ b/lib/lz4/lz4hc.h	2026-12-26 12:20:36.979604348 +0800
 @@ -0,0 +1,401 @@
 +/*
 +   LZ4 HC - High Compression Mode of LZ4
