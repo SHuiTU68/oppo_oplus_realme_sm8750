@@ -1,8 +1,7 @@
-diff --git a/crypto/lz4.c b/crypto/lz4.c
-index 0606f88..650c2ce 100644
---- a/crypto/lz4.c
-+++ b/crypto/lz4.c
-@@ -81,7 +81,13 @@ static int lz4_compress_crypto(struct crypto_tfm *tfm, const u8 *src,
+diff -ruN a/crypto/lz4.c b/crypto/lz4.c
+--- a/crypto/lz4.c	2026-12-26 11:47:05.051109604 +0800
++++ b/crypto/lz4.c	2026-12-26 12:04:58.565775183 +0800
+@@ -81,7 +81,13 @@
  static int __lz4_decompress_crypto(const u8 *src, unsigned int slen,
  				   u8 *dst, unsigned int *dlen, void *ctx)
  {
@@ -17,11 +16,10 @@ index 0606f88..650c2ce 100644
  
  	if (out_len < 0)
  		return -EINVAL;
-diff --git a/crypto/lz4hc.c b/crypto/lz4hc.c
-index d7cc94a..e562d64 100644
---- a/crypto/lz4hc.c
-+++ b/crypto/lz4hc.c
-@@ -82,7 +82,13 @@ static int lz4hc_compress_crypto(struct crypto_tfm *tfm, const u8 *src,
+diff -ruN a/crypto/lz4hc.c b/crypto/lz4hc.c
+--- a/crypto/lz4hc.c	2026-12-26 11:47:05.712113166 +0800
++++ b/crypto/lz4hc.c	2026-12-26 12:04:58.565775183 +0800
+@@ -82,7 +82,13 @@
  static int __lz4hc_decompress_crypto(const u8 *src, unsigned int slen,
  				     u8 *dst, unsigned int *dlen, void *ctx)
  {
@@ -36,11 +34,9 @@ index d7cc94a..e562d64 100644
  
  	if (out_len < 0)
  		return -EINVAL;
-diff --git a/fs/f2fs/lz4armv8/lz4accel.c b/fs/f2fs/lz4armv8/lz4accel.c
-deleted file mode 100644
-index dae52ab..0000000
---- a/fs/f2fs/lz4armv8/lz4accel.c
-+++ /dev/null
+diff -ruN a/fs/f2fs/lz4armv8/lz4accel.c b/fs/f2fs/lz4armv8/lz4accel.c
+--- a/fs/f2fs/lz4armv8/lz4accel.c	2026-12-26 11:47:07.490122748 +0800
++++ b/fs/f2fs/lz4armv8/lz4accel.c	1970-01-01 08:00:00.000000000 +0800
 @@ -1,49 +0,0 @@
 -#include "lz4accel.h"
 -#include <asm/cputype.h>
@@ -91,11 +87,9 @@ index dae52ab..0000000
 -	[0 ... NR_CPUS-1]  = lz4_decompress_asm_select,
 -};
 -
-diff --git a/fs/f2fs/lz4armv8/lz4accel.h b/fs/f2fs/lz4armv8/lz4accel.h
-deleted file mode 100644
-index a8862c4..0000000
---- a/fs/f2fs/lz4armv8/lz4accel.h
-+++ /dev/null
+diff -ruN a/fs/f2fs/lz4armv8/lz4accel.h b/fs/f2fs/lz4armv8/lz4accel.h
+--- a/fs/f2fs/lz4armv8/lz4accel.h	2026-12-26 11:47:08.110126089 +0800
++++ b/fs/f2fs/lz4armv8/lz4accel.h	1970-01-01 08:00:00.000000000 +0800
 @@ -1,56 +0,0 @@
 -#include <linux/types.h>
 -#include <asm/simd.h>
@@ -153,11 +147,9 @@ index a8862c4..0000000
 -	return 0;
 -}
 -#endif
-diff --git a/fs/f2fs/lz4armv8/lz4armv8.S b/fs/f2fs/lz4armv8/lz4armv8.S
-deleted file mode 100644
-index b9e6e0f..0000000
---- a/fs/f2fs/lz4armv8/lz4armv8.S
-+++ /dev/null
+diff -ruN a/fs/f2fs/lz4armv8/lz4armv8.S b/fs/f2fs/lz4armv8/lz4armv8.S
+--- a/fs/f2fs/lz4armv8/lz4armv8.S	2026-12-26 11:47:08.765129620 +0800
++++ b/fs/f2fs/lz4armv8/lz4armv8.S	1970-01-01 08:00:00.000000000 +0800
 @@ -1,298 +0,0 @@
 -#include <linux/linkage.h>
 -#include <asm/assembler.h>
@@ -457,11 +449,10 @@ index b9e6e0f..0000000
 -SYM_FUNC_START(_lz4_decompress_asm_noprfm)
 -	lz4_decompress_asm_generic	0
 -SYM_FUNC_END(_lz4_decompress_asm_noprfm)
-diff --git a/fs/incfs/data_mgmt.c b/fs/incfs/data_mgmt.c
-index 09959fa..6368843 100644
---- a/fs/incfs/data_mgmt.c
-+++ b/fs/incfs/data_mgmt.c
-@@ -472,8 +472,11 @@ static ssize_t decompress(struct mount_info *mi,
+diff -ruN a/fs/incfs/data_mgmt.c b/fs/incfs/data_mgmt.c
+--- a/fs/incfs/data_mgmt.c	2026-12-26 11:47:09.538133786 +0800
++++ b/fs/incfs/data_mgmt.c	2026-12-26 12:04:58.566775189 +0800
+@@ -472,8 +472,11 @@
  
  	switch (alg) {
  	case INCFS_BLOCK_COMPRESSED_LZ4:
@@ -475,10 +466,9 @@ index 09959fa..6368843 100644
  		if (result < 0)
  			return -EBADMSG;
  		return result;
-diff --git a/include/linux/lz4.h b/include/linux/lz4.h
-index b16e15b..025b2a0 100644
---- a/include/linux/lz4.h
-+++ b/include/linux/lz4.h
+diff -ruN a/include/linux/lz4.h b/include/linux/lz4.h
+--- a/include/linux/lz4.h	2026-12-26 11:47:10.082136718 +0800
++++ b/include/linux/lz4.h	2026-12-26 12:04:58.566775189 +0800
 @@ -1,648 +1,17 @@
 -/* LZ4 Kernel Interface
 - *
@@ -1139,10 +1129,9 @@ index b16e15b..025b2a0 100644
 +#define LZ4HC_MAX_CLEVEL	LZ4HC_CLEVEL_MAX
  
  #endif
-diff --git a/lib/lz4/Makefile b/lib/lz4/Makefile
-index 5b42242..6ffc4ce 100644
---- a/lib/lz4/Makefile
-+++ b/lib/lz4/Makefile
+diff -ruN a/lib/lz4/Makefile b/lib/lz4/Makefile
+--- a/lib/lz4/Makefile	2026-12-26 11:47:12.837151554 +0800
++++ b/lib/lz4/Makefile	2026-12-26 12:04:58.566775189 +0800
 @@ -1,6 +1,7 @@
 -# SPDX-License-Identifier: GPL-2.0-only
 -ccflags-y += -O3
@@ -1156,11 +1145,9 @@ index 5b42242..6ffc4ce 100644
 +obj-y += lz4.o lz4hc.o
 +
 +obj-$(CONFIG_ARM64) += $(addprefix lz4armv8/, lz4accel.o lz4armv8.o)
-diff --git a/lib/lz4/lz4.c b/lib/lz4/lz4.c
-new file mode 100644
-index 0000000..864acc0
---- /dev/null
-+++ b/lib/lz4/lz4.c
+diff -ruN a/lib/lz4/lz4.c b/lib/lz4/lz4.c
+--- a/lib/lz4/lz4.c	1970-01-01 08:00:00.000000000 +0800
++++ b/lib/lz4/lz4.c	2026-12-26 12:04:58.569775204 +0800
 @@ -0,0 +1,4198 @@
 +/*
 +   LZ4 - Fast LZ compression algorithm
@@ -5360,11 +5347,9 @@ index 0000000..864acc0
 +EXPORT_SYMBOL(LZ4_decompress_safe_usingDict);
 +EXPORT_SYMBOL(LZ4_decompress_fast_usingDict);
 +#endif /* !LZ4_COMMONDEFS_ONLY */
-diff --git a/lib/lz4/lz4.h b/lib/lz4/lz4.h
-new file mode 100644
-index 0000000..5e6c381
---- /dev/null
-+++ b/lib/lz4/lz4.h
+diff -ruN a/lib/lz4/lz4.h b/lib/lz4/lz4.h
+--- a/lib/lz4/lz4.h	1970-01-01 08:00:00.000000000 +0800
++++ b/lib/lz4/lz4.h	2026-12-26 12:04:58.570775209 +0800
 @@ -0,0 +1,985 @@
 +/*
 + *  LZ4 - Fast LZ compression algorithm
@@ -6351,11 +6336,9 @@ index 0000000..5e6c381
 +#if defined(__cplusplus)
 +}
 +#endif
-diff --git a/lib/lz4/lz4_compress.c b/lib/lz4/lz4_compress.c
-deleted file mode 100644
-index 90bb679..0000000
---- a/lib/lz4/lz4_compress.c
-+++ /dev/null
+diff -ruN a/lib/lz4/lz4_compress.c b/lib/lz4/lz4_compress.c
+--- a/lib/lz4/lz4_compress.c	2026-12-26 11:47:14.336159559 +0800
++++ b/lib/lz4/lz4_compress.c	1970-01-01 08:00:00.000000000 +0800
 @@ -1,940 +0,0 @@
 -/*
 - * LZ4 - Fast LZ compression algorithm
@@ -7297,11 +7280,9 @@ index 90bb679..0000000
 -
 -MODULE_LICENSE("Dual BSD/GPL");
 -MODULE_DESCRIPTION("LZ4 compressor");
-diff --git a/lib/lz4/lz4_decompress.c b/lib/lz4/lz4_decompress.c
-deleted file mode 100644
-index 59fe69a..0000000
---- a/lib/lz4/lz4_decompress.c
-+++ /dev/null
+diff -ruN a/lib/lz4/lz4_decompress.c b/lib/lz4/lz4_decompress.c
+--- a/lib/lz4/lz4_decompress.c	2026-12-26 11:47:14.901162576 +0800
++++ b/lib/lz4/lz4_decompress.c	1970-01-01 08:00:00.000000000 +0800
 @@ -1,720 +0,0 @@
 -/*
 - * LZ4 - Fast LZ compression algorithm
@@ -8023,11 +8004,9 @@ index 59fe69a..0000000
 -MODULE_LICENSE("Dual BSD/GPL");
 -MODULE_DESCRIPTION("LZ4 decompressor");
 -#endif
-diff --git a/lib/lz4/lz4armv8/lz4accel.c b/lib/lz4/lz4armv8/lz4accel.c
-new file mode 100644
-index 0000000..e7144b4
---- /dev/null
-+++ b/lib/lz4/lz4armv8/lz4accel.c
+diff -ruN a/lib/lz4/lz4armv8/lz4accel.c b/lib/lz4/lz4armv8/lz4accel.c
+--- a/lib/lz4/lz4armv8/lz4accel.c	1970-01-01 08:00:00.000000000 +0800
++++ b/lib/lz4/lz4armv8/lz4accel.c	2026-12-26 12:04:58.567775194 +0800
 @@ -0,0 +1,48 @@
 +#include "lz4accel.h"
 +#include <asm/cputype.h>
@@ -8077,11 +8056,9 @@ index 0000000..e7144b4
 +__read_mostly = {
 +	[0 ... NR_CPUS-1]  = lz4_decompress_asm_select,
 +};
-diff --git a/lib/lz4/lz4armv8/lz4accel.h b/lib/lz4/lz4armv8/lz4accel.h
-new file mode 100644
-index 0000000..a8862c4
---- /dev/null
-+++ b/lib/lz4/lz4armv8/lz4accel.h
+diff -ruN a/lib/lz4/lz4armv8/lz4accel.h b/lib/lz4/lz4armv8/lz4accel.h
+--- a/lib/lz4/lz4armv8/lz4accel.h	1970-01-01 08:00:00.000000000 +0800
++++ b/lib/lz4/lz4armv8/lz4accel.h	2026-12-26 12:04:58.567775194 +0800
 @@ -0,0 +1,56 @@
 +#include <linux/types.h>
 +#include <asm/simd.h>
@@ -8139,11 +8116,9 @@ index 0000000..a8862c4
 +	return 0;
 +}
 +#endif
-diff --git a/lib/lz4/lz4armv8/lz4armv8.S b/lib/lz4/lz4armv8/lz4armv8.S
-new file mode 100644
-index 0000000..1d836f6
---- /dev/null
-+++ b/lib/lz4/lz4armv8/lz4armv8.S
+diff -ruN a/lib/lz4/lz4armv8/lz4armv8.S b/lib/lz4/lz4armv8/lz4armv8.S
+--- a/lib/lz4/lz4armv8/lz4armv8.S	1970-01-01 08:00:00.000000000 +0800
++++ b/lib/lz4/lz4armv8/lz4armv8.S	2026-12-26 12:04:58.567775194 +0800
 @@ -0,0 +1,312 @@
 +/*
 + * lz4armv8.S
@@ -8457,11 +8432,9 @@ index 0000000..1d836f6
 +SYM_FUNC_START(_lz4_decompress_asm_noprfm)
 +	lz4_decompress_asm_generic	0
 +SYM_FUNC_END(_lz4_decompress_asm_noprfm)
-diff --git a/lib/lz4/lz4defs.h b/lib/lz4/lz4defs.h
-deleted file mode 100644
-index 330aa53..0000000
---- a/lib/lz4/lz4defs.h
-+++ /dev/null
+diff -ruN a/lib/lz4/lz4defs.h b/lib/lz4/lz4defs.h
+--- a/lib/lz4/lz4defs.h	2026-12-26 11:47:17.182174757 +0800
++++ b/lib/lz4/lz4defs.h	1970-01-01 08:00:00.000000000 +0800
 @@ -1,247 +0,0 @@
 -#ifndef __LZ4DEFS_H__
 -#define __LZ4DEFS_H__
@@ -8710,11 +8683,9 @@ index 330aa53..0000000
 -#define LZ4_STATIC_ASSERT(c)	BUILD_BUG_ON(!(c))
 -
 -#endif
-diff --git a/lib/lz4/lz4hc.c b/lib/lz4/lz4hc.c
-new file mode 100644
-index 0000000..e474c4a
---- /dev/null
-+++ b/lib/lz4/lz4hc.c
+diff -ruN a/lib/lz4/lz4hc.c b/lib/lz4/lz4hc.c
+--- a/lib/lz4/lz4hc.c	1970-01-01 08:00:00.000000000 +0800
++++ b/lib/lz4/lz4hc.c	2026-12-26 12:04:58.570775209 +0800
 @@ -0,0 +1,2983 @@
 +/*
 +    LZ4 HC - High Compression Mode of LZ4
@@ -11699,11 +11670,9 @@ index 0000000..e474c4a
 +EXPORT_SYMBOL(LZ4_compress_HC);
 +EXPORT_SYMBOL(LZ4_loadDictHC);
 +EXPORT_SYMBOL(LZ4_compress_HC_continue);
-diff --git a/lib/lz4/lz4hc.h b/lib/lz4/lz4hc.h
-new file mode 100644
-index 0000000..7ba3fe0
---- /dev/null
-+++ b/lib/lz4/lz4hc.h
+diff -ruN a/lib/lz4/lz4hc.h b/lib/lz4/lz4hc.h
+--- a/lib/lz4/lz4hc.h	1970-01-01 08:00:00.000000000 +0800
++++ b/lib/lz4/lz4hc.h	2026-12-26 12:04:58.570775209 +0800
 @@ -0,0 +1,401 @@
 +/*
 +   LZ4 HC - High Compression Mode of LZ4
