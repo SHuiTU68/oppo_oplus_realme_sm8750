@@ -31,6 +31,11 @@ on:
         required: true
         type: boolean
         default: false
+      throttling_disable:
+        description: '排查/规避 SDDC 的 blk-throttling 崩溃（仅 sddc_enable 时生效）'
+        required: true
+        type: boolean
+        default: false
       lto_fdo:
         description: '编译优化(none=关闭; thinlto=仅ThinLTO; fdo=ThinLTO+AutoFDO,使用内核自带GKI AFDO配置)'
         required: true
@@ -1012,6 +1017,9 @@ jobs:
           echo "CONFIG_HYBRIDSWAP_CORE=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_CRYPTO_LZ4=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_CRYPTO_ZSTD=y" >> ./common/arch/arm64/configs/gki_defconfig
+          if [[ "${{ inputs.throttling_disable }}" == "true" ]]; then
+            echo "# CONFIG_BLK_DEV_THROTTLING is not set" >> ./common/arch/arm64/configs/gki_defconfig
+          fi
 
       - name: 启用Re-Kernel支持
         if: inputs.rekernel_enable
