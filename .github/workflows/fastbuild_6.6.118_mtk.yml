@@ -21,24 +21,36 @@ on:
           - 'oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra'
           - 'lts-6.6.156'
           - 'lts-6.6.156-memcomp'
-          - 'lts-6.6.165'
-      sched_ext_enable:
-        description: '实验性: 为 lts-6.6.156 移植 sched_ext(SCX) 调度类(会关闭 hmbird 调度类; 不保证稳定/可开机, 仅供测试)'
+      memcomp_disable:
+        description: '仅排查用：关闭 memcomp 并恢复 ZRAM(正常使用请保持 false)'
         required: true
         type: boolean
         default: 'false'
-      zsmalloc_enable:
-        description: '实验性: 为 lts-6.6.156 / oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra 回移上游最新 zsmalloc(无锁 free/新读写API/NUMA 分配; 与 ZSWAP 不兼容, 不保证稳定, 仅供测试)'
+      sddc_enable:
+        description: '启用 SDDC/HybridSwap zram（关闭官方 zram/ZMS；实验性）'
         required: true
         type: boolean
-        default: 'false'
-      nomount_enable:
-        description: '实验性: 应用 NoMount(Prism) 内核补丁(无挂载隐藏模块/路径重定向; 需配套 NoMount 模块使用)'
+        default: false
+      lto_fdo:
+        description: '编译优化(none=关闭; thinlto=仅ThinLTO; fdo=ThinLTO+AutoFDO,使用内核自带GKI AFDO配置)'
         required: true
-        type: boolean
-        default: 'false'
+        type: choice
+        default: 'fdo'
+        options:
+          - 'none'
+          - 'thinlto'
+          - 'fdo'
+      zram_comp:
+        description: 'zram 默认压缩算法(默认 zstd，保持手动设定；仅排查时可切 lzo-rle/lz4)'
+        required: true
+        type: choice
+        default: 'zstd'
+        options:
+          - 'lzo-rle'
+          - 'zstd'
+          - 'lz4'
       ksu_type:
-        description: 'KernelSU分支(BakaSU/SukiSU Ultra/KernelSU Next/KSU(原版)/FinaSU/MKSU/无内置KSU,默认BakaSU)'
+        description: 'KernelSU分支(BakaSU/SukiSU Ultra/KernelSU Next/KSU(原版)/FinaSU/midori/无内置KSU,默认BakaSU)'
         required: true
         type: choice
         default: 'bakasu'
@@ -48,8 +60,19 @@ on:
           - 'ksunext'
           - 'ksu'
           - 'finasu'
-          - 'mksu'
+          - 'midori'
           - 'none'
+      ksun_hook:
+        description: 'KernelSU Next钩子模式(inline/hybrid走dev-susfs; manual/kprobes/syscall_table走legacy分支, 仅ksunext生效)'
+        required: true
+        type: choice
+        default: 'inline'
+        options:
+          - 'inline'
+          - 'hybrid'
+          - 'manual'
+          - 'kprobes'
+          - 'syscall_table'
       bakasu_hook:
         description: 'BakaSU/SukiSU钩子方式(仅ksu_type=bakasu/sukisu生效): susfs=SUSFS内联钩子(susfs_enable必须开启); tracepoint=GKI tracepoint钩子(可与susfs_enable自由组合); manual=手动钩子(开启susfs时由SUSFS上游补丁提供内核钩子; 关闭时需要内核已集成BakaSU手动钩子)'
         required: true
@@ -59,13 +82,24 @@ on:
           - 'susfs'
           - 'tracepoint'
           - 'manual'
+      midori_hook:
+        description: 'midori01/KernelSU钩子方式(仅ksu_type=midori生效): kprobes=main运行时; manual=xx+手动补丁; syscall_table=xx+篡改sys_call_table; branch_link=xx+覆写b/bl; deinlined=xx+SUSFS去内联; susfs_enable=true时所有方式均应用De-inlined SUSFS(kprobes会回落xx+branch_link)'
+        required: true
+        type: choice
+        default: 'kprobes'
+        options:
+          - 'kprobes'
+          - 'manual'
+          - 'syscall_table'
+          - 'branch_link'
+          - 'deinlined'
       susfs_enable:
         description: '是否开启SUSFS内核功能(与钩子方式解耦: susfs内联/tracepoint/manual均可自由开关; 可能轻微增加耗电，上游更新导致不稳定时或不需要可关闭)'
         required: true
         type: boolean
         default: 'true'
       hide_adb_jdwp:
-        description: '是否隐藏 adb/jdwp 相关 unix socket(自选项, 不依赖 SUSFS/KernelSU, ksu_type=none 也可用; 同时开启 susfs_enable 时额外做 inode 级隐藏)'
+        description: '是否隐藏 adb/jdwp 相关 unix socket(自选项, 依赖 SUSFS: 必须同时开启 susfs_enable)'
         required: true
         type: boolean
         default: 'false'
@@ -80,7 +114,7 @@ on:
         type: boolean
         default: 'false'
       lz4_enable:
-        description: '是否安装 lz4 1.12.0+zstd 1.6.0(dev) 补丁'
+        description: '是否安装 lz4 1.11.1+zstd 1.6.0 补丁'
         required: true
         type: boolean
         default: 'true'
@@ -147,8 +181,7 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     outputs:
-      ksuver: ${{ steps.ksu_version.outputs.ksuver || steps.ksu_version_extra.outputs.ksuver }}
-      mksu_commit: ${{ steps.ksu_version_extra.outputs.mksu_commit }}
+      ksuver: ${{ steps.ksu_version.outputs.ksuver }}
       ak3name: ${{ steps.create_zip.outputs.ak3name }}
     permissions:
       actions: write
@@ -222,15 +255,6 @@ jobs:
             CCACHE_REAL_KEY=${{ env.CCACHE_KEY }}-none
           fi
           echo "CCACHE_REAL_KEY=$CCACHE_REAL_KEY" >> $GITHUB_ENV
-          if [[ "${{ inputs.sched_ext_enable }}" == "true" ]]; then
-            echo "CCACHE_REAL_KEY=$CCACHE_REAL_KEY-sched-ext" >> $GITHUB_ENV
-          fi
-          if [[ "${{ inputs.zsmalloc_enable }}" == "true" ]]; then
-            echo "CCACHE_REAL_KEY=$CCACHE_REAL_KEY-zsmalloc" >> $GITHUB_ENV
-          fi
-          if [[ "${{ inputs.nomount_enable }}" == "true" ]]; then
-            echo "CCACHE_REAL_KEY=$CCACHE_REAL_KEY-nomount" >> $GITHUB_ENV
-          fi
 
       - name: 载入当前版本内核的 ccache缓存
         uses: actions/cache@v5
@@ -313,6 +337,15 @@ jobs:
         run: |
           # 进入内核工作目录
           cd kernel_workspace
+          # hide_adb_jdwp 依赖 SUSFS 内核代码；提前校验，避免步骤被跳过而静默失效
+          if [[ "${{ github.event.inputs.hide_adb_jdwp }}" == "true" && "${{ github.event.inputs.susfs_enable }}" != "true" ]]; then
+            echo "::error::hide_adb_jdwp 依赖 SUSFS，请同时开启 susfs_enable"
+            exit 1
+          fi
+          if [[ "${{ github.event.inputs.hide_adb_jdwp }}" == "true" && "${{ github.event.inputs.ksu_type }}" == "none" ]]; then
+            echo "::error::hide_adb_jdwp 需要内核内置 KernelSU 与 SUSFS，不能选择 ksu_type=none"
+            exit 1
+          fi
           if [[ ${{ github.event.inputs.ksu_type }} == "sukisu" || ${{ github.event.inputs.ksu_type }} == "bakasu" ]]; then
             echo "正在配置BakaSU（由于SukiSU长期未维护无法正常编译，且BakaSU兼容sukisu管理器，故SukiSU源码仓库已重定向为bakasu）..."
             curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/refs/heads/main/kernel/setup.sh" | bash -s main
@@ -365,19 +398,116 @@ jobs:
             echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
             echo "ksuver=$KSU_VERSION" >> $GITHUB_OUTPUT
           elif [[ ${{ github.event.inputs.ksu_type }} == "ksunext" ]]; then
-            echo "正在配置KernelSU Next（dev-susfs）..."
-            curl -LSs "https://raw.githubusercontent.com/pershoot/KernelSU-Next/refs/heads/dev-susfs/kernel/setup.sh" | bash -s dev-susfs
-            cd KernelSU-Next
-            rm -rf .git
-            KSU_COMMITS=$(curl -sI -H "Authorization: Bearer ${{ github.token }}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/pershoot/KernelSU-Next/commits?sha=dev&per_page=1" | grep -i '^link:' | sed -n 's/.*page=\([0-9]*\)>; rel="last".*/\1/p')
-            KSU_COMMITS=${KSU_COMMITS:-1}
-            KSU_VERSION=$((KSU_COMMITS + 30000))
-            echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
-            echo "ksuver=$KSU_VERSION" >> $GITHUB_OUTPUT
-            sed -i "s/KSU_VERSION_FALLBACK := 1/KSU_VERSION_FALLBACK := $KSU_VERSION/g" kernel/Kbuild
-            KSU_GIT_TAG=$(curl -sL -H "Authorization: Bearer ${{ github.token }}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/KernelSU-Next/KernelSU-Next/tags" | grep -o '"name": *"[^"]*"' | head -n 1 | sed 's/"name": "//;s/"//')
-            KSU_GIT_TAG=${KSU_GIT_TAG:-v0.0.1}
-            sed -i "s/KSU_VERSION_TAG_FALLBACK := v0.0.1/KSU_VERSION_TAG_FALLBACK := $KSU_GIT_TAG/g" kernel/Kbuild
+            if [[ ${{ github.event.inputs.ksun_hook }} == "inline" || ${{ github.event.inputs.ksun_hook }} == "hybrid" ]]; then
+              # inline / hybrid 均使用 dev-susfs：SUSFS 内联钩子 + setuid/AVC 等钩子共存，
+              # 管理器会依据 tracepoint/kprobe 能力自动报告为 Hybrid 或 Inline
+              echo "正在配置KernelSU Next（${{ github.event.inputs.ksun_hook }} 钩子，dev-susfs）..."
+              curl -LSs "https://raw.githubusercontent.com/pershoot/KernelSU-Next/refs/heads/dev-susfs/kernel/setup.sh" | bash -s dev-susfs
+              cd KernelSU-Next
+              # 选择 inline 时强制管理器显示 Inline（SUSFS 下实际走的就是内联钩子）
+              if [[ "${{ github.event.inputs.ksun_hook }}" == "inline" ]]; then
+                sed -i 's/"Hybrid"/"Inline"/' kernel/supercall/dispatch.c
+                grep -q '"Inline"' kernel/supercall/dispatch.c || { echo "::error::Hook 模式标签修改失败"; exit 1; }
+              fi
+              rm -rf .git
+              KSU_VERSION=$(expr $(curl -sI "https://api.github.com/repos/pershoot/KernelSU-Next/commits?sha=dev&per_page=1" | grep -i "link:" | sed -n 's/.*page=\([0-9]*\)>; rel="last".*/\1/p') "+" 30000)
+              echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
+              echo "ksuver=$KSU_VERSION" >> $GITHUB_OUTPUT
+              sed -i "s/KSU_VERSION_FALLBACK := 1/KSU_VERSION_FALLBACK := $KSU_VERSION/g" kernel/Kbuild
+              KSU_GIT_TAG=$(curl -sL "https://api.github.com/repos/KernelSU-Next/KernelSU-Next/tags" | grep -o '"name": *"[^"]*"' | head -n 1 | sed 's/"name": "//;s/"//')
+              sed -i "s/KSU_VERSION_TAG_FALLBACK := v0.0.1/KSU_VERSION_TAG_FALLBACK := $KSU_GIT_TAG/g" kernel/Kbuild
+            else
+              # manual / kprobes / syscall_table 使用 legacy 布局的 KernelSU-Next
+              cd "$GITHUB_WORKSPACE/kernel_workspace"
+              if [[ "${{ github.event.inputs.susfs_enable }}" == "true" ]]; then
+                # 该 fork 基于 legacy（ksun v3.4.0）+ SUSFS v2.3.0 集成，保留 manual/kprobes/syscall_table 三种钩子
+                echo "正在配置KernelSU Next（${{ github.event.inputs.ksun_hook }} 钩子，legacy + SUSFS）..."
+                git clone --depth=1 -b ksun-v3.4.0-legacy-susfs-v2.3.0 https://github.com/wshamroukh/KernelSU-Next-SUSFS-kernelv4.19 KernelSU-Next
+                ln -sfn ../../KernelSU-Next/kernel ./common/drivers/kernelsu
+                grep -q "kernelsu" ./common/drivers/Makefile || printf "\nobj-\$(CONFIG_KSU) += kernelsu/\n" >> ./common/drivers/Makefile
+                grep -q 'source "drivers/kernelsu/Kconfig"' ./common/drivers/Kconfig || sed -i '/endmenu/i\source "drivers/kernelsu/Kconfig"' ./common/drivers/Kconfig
+              else
+                echo "正在配置KernelSU Next（${{ github.event.inputs.ksun_hook }} 钩子，legacy）..."
+                curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/legacy/kernel/setup.sh" | bash -s legacy
+              fi
+              cd KernelSU-Next
+              rm -rf .git
+              # 版本号伪装为上游 dev 分支版本（与 inline/hybrid 完全一致）
+              KSU_VERSION=$(expr $(curl -sI "https://api.github.com/repos/pershoot/KernelSU-Next/commits?sha=dev&per_page=1" | grep -i "link:" | sed -n 's/.*page=\([0-9]*\)>; rel="last".*/\1/p') "+" 30000 2>/dev/null || echo 31400)
+              KSU_GIT_TAG=$(curl -sL "https://api.github.com/repos/KernelSU-Next/KernelSU-Next/tags" | grep -o '"name": *"[^"]*"' | head -n 1 | sed 's/"name": "//;s/"//')
+              KSU_GIT_TAG=${KSU_GIT_TAG:-v0.0.1}
+              echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
+              echo "ksuver=$KSU_VERSION" >> $GITHUB_OUTPUT
+              sed -i "s/KSU_VERSION_FALLBACK := 1/KSU_VERSION_FALLBACK := $KSU_VERSION/g" kernel/Kbuild
+              sed -i "s/KSU_VERSION_TAG_FALLBACK := v0.0.1/KSU_VERSION_TAG_FALLBACK := $KSU_GIT_TAG/g" kernel/Kbuild
+              # legacy 分支在 6.6 内核上的兼容修复（对 legacy+SUSFS fork 同样适用，均为幂等）
+              # 1) app_profile.c 缺少分号；2) vfs_unlink 在 6.6 需要增加 mnt_idmap 参数
+              sed -i 's/ret = -ENOMEM$/ret = -ENOMEM;/' kernel/policy/app_profile.c
+              sed -i 's/vfs_unlink(d_inode(path\.dentry->d_parent), path\.dentry, NULL);/vfs_unlink(mnt_idmap(path.mnt), d_inode(path.dentry->d_parent), path.dentry, NULL);/' kernel/policy/allowlist.c
+              grep -q "ret = -ENOMEM;" kernel/policy/app_profile.c || { echo "::error::legacy app_profile.c 修复失败"; exit 1; }
+              grep -q "mnt_idmap(path.mnt)" kernel/policy/allowlist.c || { echo "::error::legacy allowlist.c vfs_unlink 修复失败"; exit 1; }
+              # 3) sepolicy.h 缺少 ksu_dup_sepolicy/ksu_destroy_sepolicy 声明
+              # 4) 6.6 的 selinux_state 已无 ss 成员，改用 policy->latest_granting
+              grep -q "ksu_dup_sepolicy" kernel/selinux/sepolicy.h || perl -0pi -e 's{#include "ss/policydb\.h"\n}{#include "ss/policydb.h"\n\nstruct selinux_policy;\nstruct selinux_policy *ksu_dup_sepolicy(struct selinux_policy *old_pol);\nvoid ksu_destroy_sepolicy(struct selinux_policy *orig);\n}' kernel/selinux/sepolicy.h
+              perl -0777 -pi -e 's/\t#if defined\(KSU_COMPAT_USE_SELINUX_STATE\)\n\tu32 seqno = selinux_state\.ss \? \+\+selinux_state\.ss->latest_granting : 1;/\t#if defined(KSU_COMPAT_USE_SELINUX_STATE) \&\& LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)\n\tu32 seqno = selinux_state.ss ? ++selinux_state.ss->latest_granting : 1;\n\t#elif defined(KSU_COMPAT_USE_SELINUX_STATE)\n\tu32 seqno = selinux_state.policy ? ++selinux_state.policy->latest_granting : 1;/' kernel/selinux/rules.c
+              grep -q "ksu_destroy_sepolicy" kernel/selinux/sepolicy.h || { echo "::error::legacy sepolicy.h 修复失败"; exit 1; }
+              if grep -q "u32 seqno = selinux_state\.ss" kernel/selinux/rules.c; then
+                grep -q "u32 seqno = selinux_state.policy ? ++selinux_state.policy->latest_granting" kernel/selinux/rules.c || { echo "::error::legacy rules.c 修复失败"; exit 1; }
+              fi
+              # 5) 6.6 的 selinux_kernel_status_page 不再接收 selinux_state 参数
+              perl -pi -e 's/selinux_kernel_status_page\(&selinux_state\)/selinux_kernel_status_page()/' kernel/feature/selinux_hide.c
+              grep -q "selinux_kernel_status_page()" kernel/feature/selinux_hide.c || { echo "::error::legacy selinux_hide.c 修复失败"; exit 1; }
+              # 6) sepolicy.c 未定义 SELINUX_POLICY_INSTEAD_SELINUX_SS，导致 ksu_dup_sepolicy/ksu_destroy_sepolicy 被编译掉
+              grep -q "#define SELINUX_POLICY_INSTEAD_SELINUX_SS" kernel/selinux/sepolicy.c || perl -0pi -e 's{#include "compat/kernel_compat\.h" // Add check Huawei Device\n}{#include "compat/kernel_compat.h" // Add check Huawei Device\n\n#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)\n#define SELINUX_POLICY_INSTEAD_SELINUX_SS\n#endif\n}' kernel/selinux/sepolicy.c
+              # 7) symbol_resolver/patch_memory 仅在 syscall_table 模式加入，但 app_profile 始终引用
+              perl -ni -e 'print unless /^kernelsu-objs \+= (hook\/patch_memory|infra\/symbol_resolver)\.o$/' kernel/Kbuild
+              perl -pi -e 's{^kernelsu-objs \+= infra/su_mount_ns\.o$}{kernelsu-objs += infra/su_mount_ns.o\nkernelsu-objs += hook/patch_memory.o\nkernelsu-objs += infra/symbol_resolver.o}' kernel/Kbuild
+              grep -q "^kernelsu-objs += infra/symbol_resolver.o$" kernel/Kbuild || { echo "::error::legacy Kbuild 修复失败"; exit 1; }
+              # 8) 该厂商 6.6 内核的 LSM 钩子仍是旧签名（无 mnt_idmap/user_namespace 参数）
+              perl -0pi -e 's{#if LINUX_VERSION_CODE >= KERNEL_VERSION\(6, 3, 0\)\n(static )?int ksu_inode_rename}{#if 0\n$1int ksu_inode_rename}; s{#elif LINUX_VERSION_CODE >= KERNEL_VERSION\(5, 12, 0\)\n(static )?int ksu_inode_rename}{#elif 0\n$1int ksu_inode_rename}; s{#if LINUX_VERSION_CODE >= KERNEL_VERSION\(6, 3, 0\)\n(static )?int ksu_inode_permission}{#if 0\n$1int ksu_inode_permission}; s{#elif LINUX_VERSION_CODE >= KERNEL_VERSION\(5, 12, 0\)\n(static )?int ksu_inode_permission}{#elif 0\n$1int ksu_inode_permission}' kernel/hook/lsm_hooks.c
+              [[ $(grep -c "^#if 0$" kernel/hook/lsm_hooks.c) -ge 2 ]] || { echo "::error::legacy lsm_hooks.c 修复失败"; exit 1; }
+              # 9) legacy + SUSFS：oki v2.3.0 内核补丁（面向 KernelSU main）会引用一批 legacy 分支不存在的符号，
+              #    在此提供等价定义/空实现，否则 vmlinux 链接失败
+              if [[ "${{ github.event.inputs.susfs_enable }}" == "true" ]]; then
+                # 9.1 fake_status / initialize_fake_status 需对 security/selinux 可见
+                sed -i 's/^static struct page \*fake_status = NULL;/struct page *fake_status = NULL;/' kernel/feature/selinux_hide.c
+                sed -i 's/^static void initialize_fake_status(void)$/void initialize_fake_status(void)/' kernel/feature/selinux_hide.c
+                grep -q "^struct page \*fake_status = NULL;" kernel/feature/selinux_hide.c || { echo "::error::legacy susfs fake_status 修复失败"; exit 1; }
+                grep -q "^void initialize_fake_status(void)$" kernel/feature/selinux_hide.c || { echo "::error::legacy susfs initialize_fake_status 修复失败"; exit 1; }
+                # 9.2 补齐内核补丁引用的静态键/全局变量，以及两个 legacy 不需要的钩子
+                if ! grep -q "legacy + SUSFS v2.3.0 兼容层" kernel/feature/selinux_hide.c; then
+                  cat >> kernel/feature/selinux_hide.c <<'KSU_SUSFS_COMPAT'
+
+          /* ===== legacy + SUSFS v2.3.0 兼容层 ===== */
+          DEFINE_STATIC_KEY_FALSE(ksu_is_input_hook_enabled);
+          DEFINE_STATIC_KEY_FALSE(ksu_is_init_rc_hook_enabled);
+          DEFINE_STATIC_KEY_FALSE(fake_status_initialize_key);
+          bool ksu_selinux_hide_enabled __read_mostly = true;
+          bool ksu_selinux_hide_running __read_mostly = false;
+
+          /* main 分支在 execve 成功后安装 su fd；legacy 已在 execve 前完成，无需额外动作 */
+          int ksu_handle_post_execveat_sucompat(int *fd, struct filename **filename_ptr,
+          				      void *argv, void *envp, int *flags,
+          				      int *retval)
+          {
+          	return 0;
+          }
+
+          /* main 分支用于 init.rc 大小伪装；legacy 不支持该功能，保持原值 */
+          void ksu_handle_vfs_fstat(int fd, loff_t *kstat_size_ptr)
+          {
+          }
+          KSU_SUSFS_COMPAT
+                fi
+                # 9.3 selinux/rules.c：定义 backup_sepolicy，并在应用规则前备份原始策略
+                grep -q "^struct selinux_policy \*backup_sepolicy;" kernel/selinux/rules.c || perl -0pi -e 's/#define ALL NULL\n/#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)\nstruct selinux_policy *backup_sepolicy;\n#endif\n\n#define ALL NULL\n/' kernel/selinux/rules.c
+                if ! grep -q "backup_sepolicy = bp;" kernel/selinux/rules.c; then
+                  perl -0pi -e 's{\tmutex_lock\(&selinux_state\.policy_mutex\);\n\tpol = ksu_dup_sepolicy\(rcu_dereference_protected\(old_pol, lockdep_is_held\(&selinux_state\.policy_mutex\)\)\);}{\tmutex_lock(&selinux_state.policy_mutex);\n\tif (!backup_sepolicy) {\n\t\textern bool ksu_selinux_hide_running;\n\t\tstruct selinux_policy *bp = ksu_dup_sepolicy(rcu_dereference_protected(old_pol, lockdep_is_held(&selinux_state.policy_mutex)));\n\t\tif (bp) {\n\t\t\tbp->sidtab = kzalloc(sizeof(*bp->sidtab), GFP_KERNEL);\n\t\t\tif (bp->sidtab && !policydb_load_isids(&bp->policydb, bp->sidtab)) {\n\t\t\t\tbackup_sepolicy = bp;\n\t\t\t\tksu_selinux_hide_running = true;\n\t\t\t} else {\n\t\t\t\tkfree(bp->sidtab);\n\t\t\t\tksu_destroy_sepolicy(bp);\n\t\t\t}\n\t\t}\n\t}\n\tpol = ksu_dup_sepolicy(rcu_dereference_protected(old_pol, lockdep_is_held(&selinux_state.policy_mutex)));}' kernel/selinux/rules.c
+                fi
+                grep -q "backup_sepolicy = bp;" kernel/selinux/rules.c || { echo "::error::legacy susfs backup_sepolicy 修复失败"; exit 1; }
+                grep -q "def ksu_handle_post_execveat_sucompat\|int ksu_handle_post_execveat_sucompat" kernel/feature/selinux_hide.c || { echo "::error::legacy susfs 兼容层写入失败"; exit 1; }
+              fi
+            fi
             #为KernelSU Next添加WildKSU管理器支持
             cd ../common/drivers/kernelsu
             wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/apk_sign.patch
@@ -386,9 +516,7 @@ jobs:
             echo "正在配置原版 KernelSU (tiann/KernelSU)..."
             curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/refs/heads/main/kernel/setup.sh" | bash -s main
             cd ./KernelSU
-            KSU_COMMITS=$(curl -sI -H "Authorization: Bearer ${{ github.token }}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/tiann/KernelSU/commits?sha=main&per_page=1" | grep -i '^link:' | sed -n 's/.*page=\([0-9]*\)>; rel="last".*/\1/p')
-            KSU_COMMITS=${KSU_COMMITS:-1}
-            KSU_VERSION=$((KSU_COMMITS + 30000))
+            KSU_VERSION=$(expr $(curl -sI "https://api.github.com/repos/tiann/KernelSU/commits?sha=main&per_page=1" | grep -i "link:" | sed -n 's/.*page=\([0-9]*\)>; rel="last".*/\1/p') "+" 30000)
             echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
             echo "ksuver=$KSU_VERSION" >> $GITHUB_OUTPUT
             sed -i "s/DKSU_VERSION=16/DKSU_VERSION=${KSU_VERSION}/" kernel/Kbuild
@@ -403,81 +531,61 @@ jobs:
             sed -i 's/^KSU_EXPECTED_HASH := .*/KSU_EXPECTED_HASH := 2d89b50aaf1db013c2b6738f973f48b62ea21a3a8d7216bfec3521065d448458/' kernel/Kbuild
             echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
             echo "ksuver=$KSU_VERSION" >> $GITHUB_OUTPUT
+          elif [[ ${{ github.event.inputs.ksu_type }} == "midori" ]]; then
+            MIDORI_HOOK="${{ github.event.inputs.midori_hook }}"
+            MIDORI_BRANCH="main"
+            if [[ "$MIDORI_HOOK" != "kprobes" ]]; then
+              MIDORI_BRANCH="xx"
+            elif [[ "${{ github.event.inputs.susfs_enable }}" == "true" ]]; then
+              echo "警告：main 分支不支持 SUSFS，kprobes + SUSFS 回落到 xx + branch_link"
+              MIDORI_BRANCH="xx"
+            fi
+            if [[ "$MIDORI_HOOK" == "deinlined" && "${{ github.event.inputs.susfs_enable }}" != "true" ]]; then
+              echo "警告：未开启 susfs，deinlined 按普通 xx 驱动构建"
+            fi
+            echo "正在配置 midori01/KernelSU (分支 $MIDORI_BRANCH, 钩子 $MIDORI_HOOK)..."
+            # 统一用 MidoriSU(main) 的提交数计算版本，避免 main/xx 分支版本号不一致
+            MIDORI_COMMITS=$(curl -sI -H "Authorization: Bearer ${{ github.token }}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/midori01/KernelSU/commits?sha=main&per_page=1" | grep -i "^link:" | sed -n 's/.*page=\([0-9]*\)>; rel="last".*/\1/p')
+            if [ -z "$MIDORI_COMMITS" ]; then
+              MIDORI_COMMITS=2808
+            fi
+            KSU_VERSION=$(expr "$MIDORI_COMMITS" + 30999)
+            curl -LSs "https://raw.githubusercontent.com/midori01/KernelSU/$MIDORI_BRANCH/kernel/setup.sh" | bash -s "$MIDORI_BRANCH"
+            cd ./KernelSU
+            # 对齐 MidoriSU 管理器：统一包名/版本，绕过 APK 签名校验（与 gki_ksu_workflow 一致）
+            sed -i 's/\(unsigned char buffer\[0x1[01]\] = { 0 };\)/return true;\n\t\1/g' kernel/manager/apk_sign.c 2>/dev/null || true
+            sed -i '1i KSU_MANAGER_PACKAGE := com.midori.supermanager' kernel/Kbuild 2>/dev/null || true
+            sed -E -i 's|^[[:space:]]*KSU_PACKAGE_NAME[[:space:]]*[:?]*=.*|KSU_PACKAGE_NAME := com.midori.supermanager|g' kernel/Kbuild kernel/Makefile 2>/dev/null || true
+            sed -i 's|#define test_extra_pkgs(tgt).*|#define test_extra_pkgs(tgt) 0|' kernel/manager/throne_tracker.c 2>/dev/null || true
+            sed -i "s|^ccflags-y += -DKSU_VERSION=.*|ccflags-y += -DKSU_VERSION=${KSU_VERSION}|" kernel/Kbuild 2>/dev/null || true
+            sed -i "s|^CFLAGS_ksu\.o += -DKSU_VERSION=.*|CFLAGS_ksu.o += -DKSU_VERSION=${KSU_VERSION}|" kernel/Makefile 2>/dev/null || true
+            sed -i "s|^REPO_NAME := .*|REPO_NAME := MidoriSU|" kernel/Kbuild 2>/dev/null || true
+            if grep -q "KSU_HACK_ARM64_BRANCH_LINK" kernel/Kconfig; then
+              echo "检测结果：该分支支持 Branch Link Hijacking / Syscall Table Tampering / Manual"
+            else
+              echo "检测结果：无源码级钩子选项，使用 KPROBES + 运行时 syscall table patch + LSM"
+            fi
+            if [[ "$MIDORI_HOOK" == "manual" ]]; then
+              echo "应用 midori manual hooks 补丁..."
+              cd "$GITHUB_WORKSPACE/kernel_workspace/common"
+              wget -q https://raw.githubusercontent.com/midori01/gki_ksu_workflow/main/.github/patches/android15-6.6/scope-min-manual-hooks-v2.3.patch -O "$RUNNER_TEMP/manual-hooks.patch"
+              patch -p1 -F 3 < "$RUNNER_TEMP/manual-hooks.patch"
+              cd ../KernelSU
+            fi
+            echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
+            echo "ksuver=$KSU_VERSION" >> $GITHUB_OUTPUT
+          else
+            echo "已选择无内置KernelSU模式，跳过KernelSU配置..."
           fi
-
-      - name: 添加KernelSU (MKSU)
-        id: ksu_version_extra
-        if: inputs.ksu_type == 'mksu'
-        run: |
-          cd "$GITHUB_WORKSPACE/kernel_workspace"
-          rm -rf MKSU
-          git clone https://github.com/SHuiTU68/MKSU.git MKSU || { echo "::error::MKSU 源码克隆失败"; exit 1; }
-          [[ -f MKSU/kernel/Kbuild && -f MKSU/manager/gradlew ]] || { echo "::error::MKSU 源码结构不完整"; exit 1; }
-          KSU_VERSION=$(expr $(git -C MKSU rev-list --count HEAD) + 30000)
-          ln -sfn ../../MKSU/kernel ./common/drivers/kernelsu
-          grep -q "kernelsu" ./common/drivers/Makefile || printf "\nobj-\$(CONFIG_KSU) += kernelsu/\n" >> ./common/drivers/Makefile
-          grep -q 'source "drivers/kernelsu/Kconfig"' ./common/drivers/Kconfig || sed -i '/endmenu/i\source "drivers/kernelsu/Kconfig"' ./common/drivers/Kconfig
-          echo "KSUVER=$KSU_VERSION" >> $GITHUB_ENV
-          echo "ksuver=$KSU_VERSION" >> $GITHUB_OUTPUT
-          echo "mksu_commit=$(git -C MKSU rev-parse HEAD)" >> $GITHUB_OUTPUT
-
-      - name: 生成 MKSU 签名证书(可选)
-        if: inputs.ksu_type == 'mksu'
-        run: |
-          set -e
-          cd "$GITHUB_WORKSPACE/kernel_workspace/MKSU"
-          # 源码以符号链接接入内核树，Kbuild 识别不到独立 git 仓库，这里显式写入版本号
-          sed -i "s|ccflags-y += -DKSU_VERSION=.*|ccflags-y += -DKSU_VERSION=${KSUVER}|g" kernel/Kbuild
-          grep -Fq "ccflags-y += -DKSU_VERSION=${KSUVER}" kernel/Kbuild || { echo "::error::MKSU 内核版本号写入失败"; exit 1; }
-          # 生成一次性签名证书：内核只信任与本次管理器 APK 匹配的证书
-          SIGN_DIR="$GITHUB_WORKSPACE/kernel_workspace/mksu-signing"
-          rm -rf "$SIGN_DIR"
-          mkdir -p "$SIGN_DIR"
-          MKSU_STORE_PASS=$(openssl rand -hex 24)
-          MKSU_KEY_PASS=$(openssl rand -hex 24)
-          keytool -genkeypair -alias mksu -keyalg RSA -keysize 2048 -validity 10000 \
-            -storetype JKS -storepass "$MKSU_STORE_PASS" -keypass "$MKSU_KEY_PASS" \
-            -dname "CN=MKSU CI Build" -keystore "$SIGN_DIR/key.jks" >/dev/null 2>&1
-          keytool -exportcert -alias mksu -keystore "$SIGN_DIR/key.jks" -storepass "$MKSU_STORE_PASS" \
-            -file "$RUNNER_TEMP/mksu-cert.der" >/dev/null 2>&1
-          [[ -s "$RUNNER_TEMP/mksu-cert.der" ]] || { echo "::error::MKSU 证书导出失败"; exit 1; }
-          MKSU_CERT_SIZE=$(printf '0x%04x' "$(stat -c%s "$RUNNER_TEMP/mksu-cert.der")")
-          MKSU_CERT_HASH=$(sha256sum "$RUNNER_TEMP/mksu-cert.der" | awk '{print $1}')
-          sed -i "s|^KSU_EXPECTED_SIZE ?= .*|KSU_EXPECTED_SIZE ?= ${MKSU_CERT_SIZE}|" kernel/Kbuild
-          sed -i "s|^KSU_EXPECTED_HASH ?= .*|KSU_EXPECTED_HASH ?= ${MKSU_CERT_HASH}|" kernel/Kbuild
-          grep -Fq "KSU_EXPECTED_SIZE ?= ${MKSU_CERT_SIZE}" kernel/Kbuild || { echo "::error::MKSU 证书大小写入失败"; exit 1; }
-          grep -Fq "KSU_EXPECTED_HASH ?= ${MKSU_CERT_HASH}" kernel/Kbuild || { echo "::error::MKSU 证书哈希写入失败"; exit 1; }
-          {
-            echo ""
-            echo "KEYSTORE_FILE=key.jks"
-            echo "KEYSTORE_PASSWORD=${MKSU_STORE_PASS}"
-            echo "KEY_ALIAS=mksu"
-            echo "KEY_PASSWORD=${MKSU_KEY_PASS}"
-          } > "$SIGN_DIR/signing.properties"
-          echo "已生成 MKSU 签名证书"
-
-      - name: 应用 NoMount 补丁(可选)
-        if: inputs.nomount_enable
-        run: |
-          cd kernel_workspace/common
-          echo "正在应用 NoMount(Prism) 内核补丁..."
-          # 必须在 SUSFS 之前以 --fuzz=0 应用(两者都会改 fs/proc/task_mmu.c)
-          patch -p1 --fuzz=0 < "$GITHUB_WORKSPACE/patches/nomount/nomount_kernel_integration.patch"
-          patch -p1 --fuzz=0 < "$GITHUB_WORKSPACE/patches/nomount/nomount_fionread_do_vfs_ioctl.patch"
-          cp "$GITHUB_WORKSPACE/patches/nomount/nomount.c" \
-             "$GITHUB_WORKSPACE/patches/nomount/nomount.h" fs/
-          grep -q 'config NOMOUNT' fs/Kconfig
-          grep -q 'obj-$(CONFIG_NOMOUNT) += nomount.o' fs/Makefile
-          grep -q 'vfs_map_meta_override' fs/proc/task_mmu.c
-          grep -q 'nm_inode_hidden_from_caller' fs/xattr.c
-          echo "CONFIG_NOMOUNT=y" >> arch/arm64/configs/gki_defconfig
-          echo "NoMount 补丁应用完成"
 
       - name: 应用 KernelSU & SUSFS 补丁
         if: inputs.susfs_enable
         run: |
           cd kernel_workspace
-          if [[ ${{ github.event.inputs.ksu_type }} != "none" ]]; then
+          if [[ "${{ github.event.inputs.hide_adb_jdwp }}" == "true" ]]; then
+            wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/hide_adb_jdwp_sockets/hide_adb_jdwp_sockets.patch -O "$RUNNER_TEMP/hide_adb_jdwp_sockets.patch"
+          fi
+          if [[ ${{ github.event.inputs.ksu_type }} != "none" && ${{ github.event.inputs.ksu_type }} != "midori" ]]; then
             echo "正在添加上游 susfs 补丁..."
             rm -rf susfs4ksu
             if ! git clone --depth=1 -b gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }} https://gitlab.com/simonpunk/susfs4ksu.git susfs4ksu; then
@@ -523,11 +631,42 @@ jobs:
             grep -q 'susfs_has_sus_type' fs/susfs.c || { echo "::error::SUSFS SELinux sus_type 快路径未生效"; exit 1; }
             grep -q 'susfs_has_avd_rules' fs/susfs.c || { echo "::error::SUSFS SELinux avd 快路径未生效"; exit 1; }
             patch -p1 -N -F 3 < 69_hide_stuff.patch || true
+            # 自选项：隐藏 adb/jdwp unix socket(依赖 SUSFS susfs_is_current_app_uid)
+            if [[ "${{ github.event.inputs.hide_adb_jdwp }}" == "true" ]]; then
+              echo "正在应用 adb/jdwp socket 隐藏补丁..."
+              patch -p1 -N -F 3 < "$RUNNER_TEMP/hide_adb_jdwp_sockets.patch" || { echo "::error::hide_adb_jdwp_sockets 补丁应用失败"; exit 1; }
+              grep -q 'susfs_is_hidden_adb_jdwp_addr' fs/susfs.c || { echo "::error::adb/jdwp socket 隐藏补丁未生效"; exit 1; }
+            fi
             # BakaSU tracepoint + SUSFS：关闭上游补丁里的 KSU 内联入口，避免与 tracepoint 重复挂钩
             if [[ ( "${{ github.event.inputs.ksu_type }}" == "bakasu" || "${{ github.event.inputs.ksu_type }}" == "sukisu" ) && "${{ github.event.inputs.bakasu_hook }}" == "tracepoint" ]]; then
               python3 "$RUNNER_TEMP/gate_inline_hooks.py" .
             fi
+            if [[ ${{ github.event.inputs.ksu_type }} == "ksunext" && ( ${{ github.event.inputs.ksun_hook }} == "manual" || ${{ github.event.inputs.ksun_hook }} == "kprobes" || ${{ github.event.inputs.ksun_hook }} == "syscall_table" ) ]]; then
+              echo "正在适配 legacy 分支的 sucompat/SUSFS 钩子类型..."
+              # legacy 分支用 bool 表示 su_compat 开关，内核补丁按 static_key 处理会读越界
+              sed -i 's/extern struct static_key_true ksu_su_compat_enabled;/extern bool ksu_su_compat_enabled;/' fs/exec.c fs/open.c fs/stat.c
+              sed -i 's/static_branch_likely(&ksu_su_compat_enabled)/ksu_su_compat_enabled/g' fs/exec.c fs/open.c fs/stat.c
+              # legacy 分支未使用 input/init.rc 静态键，统一定义为关闭，避免 kprobes 下每次 read 都走钩子
+              sed -i 's/extern struct static_key_true ksu_is_input_hook_enabled;/extern struct static_key_false ksu_is_input_hook_enabled;/' drivers/input/input.c
+              sed -i 's/extern struct static_key_true ksu_is_init_rc_hook_enabled;/extern struct static_key_false ksu_is_init_rc_hook_enabled;/' fs/read_write.c fs/stat.c
+            fi
             cd ..
+          elif [[ ${{ github.event.inputs.ksu_type }} == "midori" ]]; then
+            echo "正在应用 De-inlined SUSFS (midori xx)..."
+            rm -rf susfs4ksu
+            git clone --depth=1 -b gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }} https://github.com/midori01/susfs4ksu.git susfs4ksu
+            cp ./susfs4ksu/kernel_patches/fs/* ./common/fs/
+            cp ./susfs4ksu/kernel_patches/include/linux/* ./common/include/linux/
+            wget -q https://raw.githubusercontent.com/midori01/gki_ksu_workflow/main/.github/scripts/susfs_deinlined.sh -O "$RUNNER_TEMP/susfs_deinlined.sh"
+            bash "$RUNNER_TEMP/susfs_deinlined.sh" ./susfs4ksu/kernel_patches/50_add_susfs_in_gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch "$RUNNER_TEMP/deinlined.patch"
+            cd ./common
+            patch -p1 -F 3 < "$RUNNER_TEMP/deinlined.patch"
+            # 自选项：隐藏 adb/jdwp unix socket(依赖 SUSFS susfs_is_current_app_uid)
+            if [[ "${{ github.event.inputs.hide_adb_jdwp }}" == "true" ]]; then
+              echo "正在应用 adb/jdwp socket 隐藏补丁..."
+              patch -p1 -N -F 3 < "$RUNNER_TEMP/hide_adb_jdwp_sockets.patch" || { echo "::error::hide_adb_jdwp_sockets 补丁应用失败"; exit 1; }
+              grep -q 'susfs_is_hidden_adb_jdwp_addr' fs/susfs.c || { echo "::error::adb/jdwp socket 隐藏补丁未生效"; exit 1; }
+            fi
           else
             echo "已选择无内置KernelSU模式，跳过susfs配置..."
           fi
@@ -537,26 +676,11 @@ jobs:
             cd ./KernelSU
             patch -p1 -F 3 < 10_enable_susfs_for_ksu.patch || true
           fi
-
-      - name: 应用 adb/jdwp socket 隐藏补丁
-        if: inputs.hide_adb_jdwp
-        run: |
-          cd kernel_workspace/common
-          echo "正在应用 adb/jdwp socket 隐藏补丁..."
-          wget -q "https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/hide_adb_jdwp_sockets/hide_adb_jdwp_sockets.patch" -O "$RUNNER_TEMP/hide_adb_jdwp_sockets.patch"
-          patch -p1 -N -F 3 < "$RUNNER_TEMP/hide_adb_jdwp_sockets.patch" || { echo "::error::hide_adb_jdwp_sockets 补丁应用失败"; exit 1; }
-          grep -q 'hide_adb_jdwp_is_app_uid' fs/readdir.c || { echo "::error::adb/jdwp socket 隐藏补丁未生效(readdir)"; exit 1; }
-          grep -q 'hide_adb_jdwp_is_hidden_addr' net/unix/af_unix.c || { echo "::error::adb/jdwp socket 隐藏补丁未生效(af_unix)"; exit 1; }
-          if [[ "${{ github.event.inputs.susfs_enable }}" == "true" && -f fs/susfs.c ]]; then
-            wget -q "https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/hide_adb_jdwp_sockets/hide_adb_jdwp_susfs_inode.patch" -O "$RUNNER_TEMP/hide_adb_jdwp_susfs_inode.patch"
-            patch -p1 -N -F 3 < "$RUNNER_TEMP/hide_adb_jdwp_susfs_inode.patch" || { echo "::error::hide_adb_jdwp SUSFS inode 隐藏补丁应用失败"; exit 1; }
-            grep -q 'hide_adb_jdwp_is_app_uid' fs/susfs.c || { echo "::error::adb/jdwp socket 隐藏补丁未生效(susfs)"; exit 1; }
-          fi
-
-      - name: 应用lz4 1.12.0 & zstd 1.6.0(dev)补丁（memcomp 兼容）
+          
+      - name: 应用lz4 1.11.1 & zstd 1.6.0补丁（memcomp 兼容）
         if: inputs.lz4_enable
         run: |
-          echo "正在添加lz4 1.12.0 & zstd 1.6.0(dev)补丁…"
+          echo "正在添加lz4 1.11.1 & zstd 1.6.0补丁…"
           cd kernel_workspace
           git clone --depth=1 https://github.com/$GITHUB_REPOSITORY.git -b $GITHUB_REF_NAME $GITHUB_ACTOR
           cp ./$GITHUB_ACTOR/zram_patch/001-lz4.patch ./common/
@@ -597,33 +721,20 @@ jobs:
           cd kernel_workspace
           # SUSFS 功能开关与钩子方式解耦：所有 KSU 类型统一写入功能开关
           echo "CONFIG_KSU_SUSFS=y" >> ./common/arch/arm64/configs/gki_defconfig
-          if [[ ${{ github.event.inputs.ksu_type }} == "mksu" ]]; then
-            # MKSU 的 Kconfig 只保留了一部分 SUSFS 选项，未定义的项写进 defconfig 会产生告警
-            echo "CONFIG_KSU_SUSFS_SUS_PATH=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_KSU_SUSFS_SUS_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_KSU_SUSFS_SUS_KSTAT=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_KSU_SUSFS_SPOOF_UNAME=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_KSU_SUSFS_ENABLE_LOG=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_KSU_SUSFS_OPEN_REDIRECT=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_KSU_SUSFS_SUS_MAP=y" >> ./common/arch/arm64/configs/gki_defconfig
-          else
-            echo "CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_KSU_SUSFS_SUS_PATH=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_KSU_SUSFS_SUS_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_KSU_SUSFS_SUS_KSTAT=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_KSU_SUSFS_TRY_UMOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_KSU_SUSFS_SPOOF_UNAME=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_KSU_SUSFS_ENABLE_LOG=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_KSU_SUSFS_OPEN_REDIRECT=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_KSU_SUSFS_SUS_MAP=y" >> ./common/arch/arm64/configs/gki_defconfig
-          fi
+          echo "CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_KSU_SUSFS_SUS_PATH=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_KSU_SUSFS_SUS_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_KSU_SUSFS_SUS_KSTAT=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_KSU_SUSFS_TRY_UMOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_KSU_SUSFS_SPOOF_UNAME=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_KSU_SUSFS_ENABLE_LOG=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_KSU_SUSFS_OPEN_REDIRECT=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_KSU_SUSFS_SUS_MAP=y" >> ./common/arch/arm64/configs/gki_defconfig
           
       - name: 添加 KSU & 其他配置项
         run: |
@@ -633,22 +744,47 @@ jobs:
           else
             echo "无内置 KernelSU：不写入 CONFIG_KSU=y，避免没有源码却链接 KSU 符号"
           fi
-          if [[ ${{ github.event.inputs.ksu_type }} == "finasu" ]]; then
+          if [[ ${{ github.event.inputs.ksu_type }} == "finasu" || ${{ github.event.inputs.ksu_type }} == "midori" ]]; then
             echo "CONFIG_KALLSYMS_ALL=y" >> ./common/arch/arm64/configs/gki_defconfig
+          fi
+          if [[ ${{ github.event.inputs.ksu_type }} == "midori" ]]; then
+            # midori01/KernelSU 运行时钩子依赖：kprobes + ext4 符号 + 全量 kallsyms
+            echo "CONFIG_KPROBES=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_EXT4_FS=y" >> ./common/arch/arm64/configs/gki_defconfig
+            case "${{ github.event.inputs.midori_hook }}" in
+              syscall_table)
+                echo "CONFIG_KSU_TAMPER_SYSCALL_TABLE=y" >> ./common/arch/arm64/configs/gki_defconfig
+                ;;
+              branch_link)
+                echo "CONFIG_KSU_HACK_ARM64_BRANCH_LINK=y" >> ./common/arch/arm64/configs/gki_defconfig
+                ;;
+              kprobes)
+                if [[ "${{ github.event.inputs.susfs_enable }}" == "true" ]]; then
+                  # main 驱动无 SUSFS 集成，回落 xx 时用 branch_link 作为运行时钩子
+                  echo "CONFIG_KSU_HACK_ARM64_BRANCH_LINK=y" >> ./common/arch/arm64/configs/gki_defconfig
+                fi
+                ;;
+            esac
           fi
           if [[ ${{ github.event.inputs.ksu_type }} == "finasu" && "${{ github.event.inputs.susfs_enable }}" == "true" ]]; then
             # FinaSU 的 SUSFS 内联后端：由 SUSFS 内核补丁直接调用 ksu_handle_* 入口
             # (默认 choice 是 Tracepoint; 未开启时管理器会显示 Tracepoint Syscall Redirect)
             echo "CONFIG_KSU_HOOK_SUSFS_INLINE=y" >> ./common/arch/arm64/configs/gki_defconfig
           fi
-          if [[ ${{ github.event.inputs.ksu_type }} == "mksu" ]]; then
-            # MKSU v3：开启 SUSFS 时必须使用内联钩子，SUSFS 内核补丁会直接调用 ksu_handle_* 入口
-            if [[ "${{ github.event.inputs.susfs_enable }}" == "true" ]]; then
-              echo "CONFIG_KSU_HOOK_SUSFS_INLINE=y" >> ./common/arch/arm64/configs/gki_defconfig
-            else
-              echo "CONFIG_KSU_HOOK_TRACEPOINT=y" >> ./common/arch/arm64/configs/gki_defconfig
-            fi
-            echo "CONFIG_KPROBES=y" >> ./common/arch/arm64/configs/gki_defconfig
+          if [[ ${{ github.event.inputs.ksu_type }} == "ksunext" ]]; then
+            case "${{ github.event.inputs.ksun_hook }}" in
+              manual)
+                echo "CONFIG_KSU_MANUAL_HOOK=y" >> ./common/arch/arm64/configs/gki_defconfig
+                ;;
+              kprobes)
+                echo "# CONFIG_KSU_MANUAL_HOOK is not set" >> ./common/arch/arm64/configs/gki_defconfig
+                echo "CONFIG_KSU_KPROBES_HOOK=y" >> ./common/arch/arm64/configs/gki_defconfig
+                ;;
+              syscall_table)
+                echo "# CONFIG_KSU_MANUAL_HOOK is not set" >> ./common/arch/arm64/configs/gki_defconfig
+                echo "CONFIG_KSU_SYSCALL_TABLE_HOOK=y" >> ./common/arch/arm64/configs/gki_defconfig
+                ;;
+            esac
           fi
           if [[ "${{ github.event.inputs.susfs_enable }}" == "false" ]]; then
             echo "CONFIG_KSU_SUSFS=n" >> ./common/arch/arm64/configs/gki_defconfig
@@ -668,7 +804,7 @@ jobs:
           #禁用 defconfig 检查
           sed -i 's/check_defconfig//' ./common/build.config.gki
           # KernelSU Next (dev-susfs) 与 FinaSU 的 preinit 功能需要 usr/include 下的 UAPI 头文件
-          if [[ ${{ github.event.inputs.ksu_type }} == "ksunext" || ${{ github.event.inputs.ksu_type }} == "finasu" ]]; then
+          if [[ ( ${{ github.event.inputs.ksu_type }} == "ksunext" && ( ${{ github.event.inputs.ksun_hook }} == "inline" || ${{ github.event.inputs.ksun_hook }} == "hybrid" ) ) || ${{ github.event.inputs.ksu_type }} == "finasu" ]]; then
             echo "CONFIG_HEADERS_INSTALL=y" >> ./common/arch/arm64/configs/gki_defconfig
           else
             #跳过将uapi标准头安装到 usr/include 目录的不必要操作，节省编译时间
@@ -822,66 +958,32 @@ jobs:
           echo "CONFIG_MQ_IOSCHED_ADIOS=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y" >> ./common/arch/arm64/configs/gki_defconfig
 
-      - name: 应用 UKSM 6.12 补丁（folio 兼容）
-        if: inputs.kernel_source == 'lts-6.6.156' && inputs.kernel_suffix == 'uksm12'
-        run: |
-          cd kernel_workspace/common
-          ./scripts/config --file arch/arm64/configs/gki_defconfig -d KSM -e UKSM
-          patch -p1 -F 3 < "$GITHUB_WORKSPACE/patches/uksm-6.12.patch" || echo "::warning::UKSM 补丁有 reject，继续编译（mm/vma.c 为 6.12 路径，6.6 不存在）"
-          ./scripts/config --file arch/arm64/configs/gki_defconfig -d KSM -e UKSM
-          grep -E 'CONFIG_(UKSM|KSM)' arch/arm64/configs/gki_defconfig
-
-      - name: 应用 sched_ext 实验补丁(仅 lts-6.6.156)
-        if: inputs.sched_ext_enable
-        run: |
-          cd kernel_workspace/common
-          if [[ "${{ inputs.kernel_source }}" != lts-6.6.156* ]]; then
-            echo "错误：sched_ext 实验补丁仅支持 lts-6.6.156 内核源码"
-            exit 1
-          fi
-          patch -p1 -F 3 < "$GITHUB_WORKSPACE/patches/sched_ext-6.6.156.patch"
-          sed -i 's/^CONFIG_HMBIRD_SCHED=y/# CONFIG_HMBIRD_SCHED is not set/' arch/arm64/configs/gki_defconfig
-          echo "# CONFIG_HMBIRD_SCHED is not set" >> arch/arm64/configs/gki_defconfig
-          echo "CONFIG_SCHED_CLASS_EXT=y" >> arch/arm64/configs/gki_defconfig
-          echo "CONFIG_EXT_GROUP_SCHED=y" >> arch/arm64/configs/gki_defconfig
-
-      - name: 应用 zsmalloc 实验补丁
-        if: inputs.zsmalloc_enable
-        run: |
-          cd kernel_workspace/common
-          ZSMALLOC_PATCH="$GITHUB_WORKSPACE/patches/zsmalloc-6.6.156.patch"
-          if [[ "${{ inputs.kernel_source }}" == "oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra" ]]; then
-            ZSMALLOC_PATCH="$GITHUB_WORKSPACE/patches/zsmalloc-6.6.118.patch"
-          elif [[ "${{ inputs.kernel_source }}" != "lts-6.6.156" ]]; then
-            echo "错误：zsmalloc 实验补丁仅支持 lts-6.6.156 / oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra 内核源码"
-            exit 1
-          fi
-          if grep -qE '^CONFIG_ZSWAP=y|^CONFIG_ZPOOL=y' arch/arm64/configs/gki_defconfig; then
-            echo "错误：zsmalloc 实验补丁已移除 zpool 接口，与 CONFIG_ZSWAP/CONFIG_ZPOOL 不兼容"
-            exit 1
-          fi
-          echo "正在应用 zsmalloc 回移补丁（$ZSMALLOC_PATCH）…"
-          patch -p1 -F 3 < "$ZSMALLOC_PATCH"
-          grep -q 'zs_obj_read_sg_begin' include/linux/zsmalloc.h
-
       - name: 应用 memcomp 配置
         if: contains(inputs.kernel_source, 'memcomp')
         run: |
           cd kernel_workspace
-          echo "检测到 memcomp 源码分支，应用 memcomp 内存压缩配置…"
-          echo "CONFIG_SWAP=y" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "CONFIG_MEMCOMP=y" >> ./common/arch/arm64/configs/gki_defconfig
-          echo 'CONFIG_MEMCOMP_DEFAULT_COMPRESSOR="zstd"' >> ./common/arch/arm64/configs/gki_defconfig
-          echo "CONFIG_CRYPTO_ZSTD=y" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "CONFIG_ZSMALLOC=y" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "# CONFIG_ZRAM is not set" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "# CONFIG_ZSWAP is not set" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "CONFIG_ZMS=y" >> ./common/arch/arm64/configs/gki_defconfig
+          if [[ "${{ github.event.inputs.memcomp_disable }}" == "true" ]]; then
+            echo "排查模式：关闭 memcomp，恢复 ZRAM 以验证分支基线…"
+            echo "# CONFIG_MEMCOMP is not set" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_ZRAM=m" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_ZRAM_WRITEBACK=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_ZRAM_MULTI_COMP=y" >> ./common/arch/arm64/configs/gki_defconfig
+          else
+            echo "检测到 memcomp 源码分支，应用 memcomp 内存压缩配置…"
+            echo "CONFIG_SWAP=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_MEMCOMP=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo 'CONFIG_MEMCOMP_DEFAULT_COMPRESSOR="zstd"' >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_CRYPTO_ZSTD=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_ZSMALLOC=y" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "# CONFIG_ZRAM is not set" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "# CONFIG_ZSWAP is not set" >> ./common/arch/arm64/configs/gki_defconfig
+            echo "CONFIG_ZMS=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_ZMSB=y" >> ./common/arch/arm64/configs/gki_defconfig
-          if [[ "${{ inputs.kernel_suffix }}" == *hddc4k* ]]; then
-            echo "CONFIG_KUNIT=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_ZMS_KUNIT_TEST=y" >> ./common/arch/arm64/configs/gki_defconfig
-            echo "CONFIG_KUNIT_DEFAULT_ENABLED=y" >> ./common/arch/arm64/configs/gki_defconfig
+            if [[ "${{ inputs.kernel_suffix }}" == *hddc4k* ]]; then
+              echo "CONFIG_KUNIT=y" >> ./common/arch/arm64/configs/gki_defconfig
+              echo "CONFIG_ZMS_KUNIT_TEST=y" >> ./common/arch/arm64/configs/gki_defconfig
+              echo "CONFIG_KUNIT_DEFAULT_ENABLED=y" >> ./common/arch/arm64/configs/gki_defconfig
+            fi
           fi
 
       - name: 应用 ZMS 配置（普通 LTS，恢复官方 zram）
@@ -891,11 +993,22 @@ jobs:
           echo "检测到普通 LTS 源码分支，启用 ZMS 并恢复官方 zram…"
           echo "CONFIG_SWAP=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_ZMS=y" >> ./common/arch/arm64/configs/gki_defconfig
-          echo "CONFIG_ZCOMP_HDDC=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_ZRAM=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_ZRAM_WRITEBACK=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_ZRAM_MULTI_COMP=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "# CONFIG_ZRAM_ZMS is not set" >> ./common/arch/arm64/configs/gki_defconfig
+
+      - name: 应用 SDDC HybridSwap 配置
+        if: inputs.sddc_enable
+        run: |
+          cd kernel_workspace
+          echo "# CONFIG_ZRAM is not set" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "# CONFIG_ZMS is not set" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_ZSMALLOC=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_HYBRID_ZSMALLOC=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_HYBRIDSWAP_ZRAM=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_CRYPTO_LZ4=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_CRYPTO_ZSTD=y" >> ./common/arch/arm64/configs/gki_defconfig
 
       - name: 启用Re-Kernel支持
         if: inputs.rekernel_enable
@@ -934,6 +1047,45 @@ jobs:
           sed -i 's/${scm_version}//' ./common/scripts/setlocalversion
           echo "CONFIG_LOCALVERSION_AUTO=n" >> ./common/arch/arm64/configs/gki_defconfig
 
+      - name: 设置 zram 默认压缩算法
+        run: |
+          cd kernel_workspace
+          DEF=./common/arch/arm64/configs/gki_defconfig
+          ZC="${{ inputs.zram_comp }}"
+          echo "zram 默认压缩算法: $ZC"
+          # 默认 zstd 是刻意选的，完全不动 defconfig；只有显式切到别的算法时才改写。
+          if [ "$ZC" = "zstd" ]; then
+            echo "保持 defconfig 原样(zstd)"
+            grep -E "^CONFIG_ZRAM_DEF_COMP" "$DEF" | tail -3
+            exit 0
+          fi
+          sed -i 's/^CONFIG_ZRAM_DEF_COMP_ZSTD=y$/# CONFIG_ZRAM_DEF_COMP_ZSTD is not set/' "$DEF" || true
+          case "$ZC" in
+            lzo-rle)
+              echo "CONFIG_ZRAM_DEF_COMP_LZORLE=y" >> "$DEF"
+              ;;
+            lz4)
+              echo "CONFIG_ZRAM_DEF_COMP_LZ4=y" >> "$DEF"
+              ;;
+          esac
+          grep -E "^CONFIG_ZRAM_DEF_COMP" "$DEF" | tail -3
+
+      - name: 应用 ThinLTO / AutoFDO 编译优化
+        if: inputs.lto_fdo != 'none'
+        run: |
+          cd kernel_workspace
+          echo "启用 ThinLTO 编译..."
+          echo "# CONFIG_LTO_NONE is not set" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_LTO_CLANG_THIN=y" >> ./common/arch/arm64/configs/gki_defconfig
+          if [[ "${{ github.event.inputs.lto_fdo }}" == "fdo" ]]; then
+            if [ -f ./common/android/gki/aarch64/afdo/kernel.afdo ]; then
+              echo "启用 AutoFDO 编译(使用内核自带 GKI AFDO 配置)..."
+              echo "CONFIG_AUTOFDO_CLANG=y" >> ./common/arch/arm64/configs/gki_defconfig
+            else
+              echo "警告：未找到 android/gki/aarch64/afdo/kernel.afdo，仅启用 ThinLTO"
+            fi
+          fi
+            
       - name: FakeConfig(HideConfig) 隐藏 /proc/config.gz 配置项
         if: inputs.hide_config
         run: |
@@ -1003,6 +1155,10 @@ jobs:
           echo "sloppiness = file_stat_matches,include_file_ctime,include_file_mtime,pch_defines,file_macro,time_macros" >> "$CCACHE_DIR/ccache.conf"
           
           cd kernel_workspace/common
+          AFDO_ARGS=""
+          if [[ "${{ github.event.inputs.lto_fdo }}" == "fdo" && -f ./android/gki/aarch64/afdo/kernel.afdo ]]; then
+            AFDO_ARGS="CLANG_AUTOFDO_PROFILE=$(pwd)/android/gki/aarch64/afdo/kernel.afdo"
+          fi
           wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/lib/libfakestat.so
           wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/lib/libfaketimeMT.so
           chmod 777 ./*.so
@@ -1049,31 +1205,8 @@ jobs:
           sudo rm -rf /usr/local/lib/android &
           sudo rm -rf /opt/ghc &
           sudo rm -rf /opt/hostedtoolcache/CodeQL &
-          # MKSU 的 preinit 接口与 SUSFS 补丁期望的 ksu_setup_preinit_file 不同，禁用补丁中的 preinit 调用
-          EXTRA_KCFLAGS=""
-          if [[ "${{ inputs.ksu_type }}" == "mksu" && "${{ inputs.susfs_enable }}" == "true" ]]; then
-            EXTRA_KCFLAGS="KCFLAGS+=-DKSU_NO_PREINIT"
-          fi
           make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="ccache clang" LD="ld.lld" HOSTLD=ld.lld O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error gki_defconfig &&
-          if [[ "${{ inputs.sched_ext_enable }}" == "true" ]]; then
-            if ! grep -q '^CONFIG_SCHED_CLASS_EXT=y' out/.config; then
-              echo "错误：CONFIG_SCHED_CLASS_EXT 未生效，请确认 pahole/DEBUG_INFO_BTF 等依赖已满足"; exit 1
-            fi
-          fi &&
-          if [[ "${{ inputs.zsmalloc_enable }}" == "true" ]]; then
-            if ! grep -q '^CONFIG_ZSMALLOC=y' out/.config; then
-              echo "错误：CONFIG_ZSMALLOC 未启用"; exit 1
-            fi
-            if grep -q '^CONFIG_ZSWAP=y' out/.config; then
-              echo "错误：zsmalloc 实验补丁与 CONFIG_ZSWAP 不兼容"; exit 1
-            fi
-          fi &&
-          if [[ "${{ inputs.nomount_enable }}" == "true" ]]; then
-            if ! grep -q '^CONFIG_NOMOUNT=y' out/.config; then
-              echo "错误：CONFIG_NOMOUNT 未生效"; exit 1
-            fi
-          fi &&
-          make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="$(pwd)/cc-wrapper" LD="$(pwd)/ld-wrapper" HOSTLD=ld.lld O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error $EXTRA_KCFLAGS Image
+          make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="$(pwd)/cc-wrapper" LD="$(pwd)/ld-wrapper" HOSTLD=ld.lld O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error $AFDO_ARGS Image
           
           # 编译后时间劫持二次校验
           echo "--- 编译后环境时间: $(LD_PRELOAD=$PRELOAD_LIBS date) ---"
@@ -1126,8 +1259,8 @@ jobs:
             KSU_TYPENAME="KSU"
           elif [[ ${{ github.event.inputs.ksu_type }} == "finasu" ]]; then
             KSU_TYPENAME="FinaSU"
-          elif [[ ${{ github.event.inputs.ksu_type }} == "mksu" ]]; then
-            KSU_TYPENAME="MKSU"
+          elif [[ ${{ github.event.inputs.ksu_type }} == "midori" ]]; then
+            KSU_TYPENAME="KSUMidori"
           else
             KSU_TYPENAME="none"
           fi
@@ -1167,6 +1300,8 @@ jobs:
           echo "KPM: ${{ github.event.inputs.kpm_enable }}" >> ./ak3.log
           echo "LZ4: ${{ github.event.inputs.lz4_enable }}" >> ./ak3.log
           echo "LZ4KD: ${{ github.event.inputs.lz4kd_enable }}" >> ./ak3.log
+          echo "LTO/FDO: ${{ github.event.inputs.lto_fdo }}" >> ./ak3.log
+          echo "MIDORI_HOOK: ${{ github.event.inputs.midori_hook }}" >> ./ak3.log
           echo "IPset: ${{ github.event.inputs.better_net }}" >> ./ak3.log
           echo "BBR&Brutal: ${{ github.event.inputs.bbr_enable }}" >> ./ak3.log
           echo "Droidspaces: ${{ github.event.inputs.droidspaces_enable }}" >> ./ak3.log
@@ -1200,14 +1335,6 @@ jobs:
           (cd "$MODULE_DIR" && zip -qr "$GITHUB_WORKSPACE/kernel_workspace/$MODULE_ZIP" .)
           echo "modname=$MODULE_ZIP" >> "$GITHUB_OUTPUT"
           echo "已生成 $MODULE_ZIP"
-
-      - name: 上传 MKSU 签名材料
-        if: inputs.ksu_type == 'mksu'
-        uses: actions/upload-artifact@v7
-        with:
-          name: mksu-signing
-          path: ${{ github.workspace }}/kernel_workspace/mksu-signing/
-          archive: true
 
       - name: 上传 Ccache 调试日志
         if: always() && inputs.ccache_debug
@@ -1249,73 +1376,8 @@ jobs:
             ${{ github.workspace }}/kernel_workspace/memcomp_manager_*.zip
           archive: true
 
-  mksu_manager:
-    needs: build
-    if: inputs.ksu_type == 'mksu'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - name: 下载 MKSU 签名材料
-        uses: actions/download-artifact@v8
-        with:
-          name: mksu-signing
-          path: mksu-signing
-
-      - name: 克隆 MKSU 源码（与内核构建同一提交）
-        run: |
-          git clone https://github.com/SHuiTU68/MKSU.git MKSU
-          cd MKSU
-          git checkout "${{ needs.build.outputs.mksu_commit }}"
-
-      - name: 配置 Java 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: 构建 MKSU 管理器 APK
-        run: |
-          set -e
-          cd MKSU
-          cp ../mksu-signing/key.jks manager/key.jks
-          cat ../mksu-signing/signing.properties >> manager/gradle.properties
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          if [[ ! -x "$SDKMANAGER" ]]; then
-            echo "::error::未找到 sdkmanager: $SDKMANAGER"
-            exit 1
-          fi
-          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" --install "platforms;android-37.2" "build-tools;37.0.0" "ndk;30.0.16248370"
-          export ANDROID_NDK_HOME="$SDK_ROOT/ndk/30.0.16248370"
-          if ! command -v rustup >/dev/null 2>&1; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
-            source "$HOME/.cargo/env"
-          fi
-          rustup toolchain install stable --profile minimal
-          rustup target add --toolchain stable aarch64-linux-android
-          source .github/scripts/setup-rust-build.sh aarch64-linux-android 26
-          cargo +stable build --target aarch64-linux-android --release --manifest-path userspace/ksud/Cargo.toml
-          mkdir -p manager/app/src/main/jniLibs/arm64-v8a
-          cp target/aarch64-linux-android/release/ksud manager/app/src/main/jniLibs/arm64-v8a/libksud.so
-          cd manager
-          ./gradlew --no-daemon clean assembleRelease
-          APK=$(find app/build/outputs/apk/release -maxdepth 1 -name "*.apk" | head -n 1)
-          [[ -n "$APK" ]] || { echo "::error::未生成 MKSU 管理器 APK"; exit 1; }
-          cp "$APK" "$GITHUB_WORKSPACE/MKSU_Manager_${{ needs.build.outputs.ksuver }}.apk"
-          ls -lh "$GITHUB_WORKSPACE/MKSU_Manager_${{ needs.build.outputs.ksuver }}.apk"
-
-      - name: 上传 MKSU 管理器 APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: mksu-manager
-          path: ${{ github.workspace }}/MKSU_Manager_*.apk
-          archive: true
-
   release:
-    needs: [build, mksu_manager]
-    if: always() && needs.build.result == 'success' && (needs.mksu_manager.result == 'success' || inputs.ksu_type != 'mksu')
+    needs: build
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -1327,13 +1389,6 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: ${{ needs.build.outputs.ak3name }}
-          path: ./release_zips
-
-      - name: 下载 MKSU 管理器 APK
-        if: inputs.ksu_type == 'mksu'
-        uses: actions/download-artifact@v8
-        with:
-          name: mksu-manager
           path: ./release_zips
 
       - name: 设置环境变量
@@ -1365,8 +1420,8 @@ jobs:
             KSU_TYPENAME="KSU"
           elif [[ ${{ github.event.inputs.ksu_type }} == "finasu" ]]; then
             KSU_TYPENAME="FinaSU"
-          elif [[ ${{ github.event.inputs.ksu_type }} == "mksu" ]]; then
-            KSU_TYPENAME="MKSU"
+          elif [[ ${{ github.event.inputs.ksu_type }} == "midori" ]]; then
+            KSU_TYPENAME="KernelSU (midori/${{ github.event.inputs.midori_hook }})"
           else
             KSU_TYPENAME="无内置KSU"
           fi
@@ -1384,7 +1439,6 @@ jobs:
           - 机型：欧加真天玑9400+通用 ${{ env.KERNEL_VERSION }}.${{ env.SUB_VERSION }} 内核（基于一加Ace5 Ultra ${{ env.KERNEL_VERSION }}.${{ env.SUB_VERSION }} 版官方OKI源码）
           - KSU分支：${{ env.KSU_TYPENAME }}
           - 配套模块：memcomp_manager_*.zip（与内核同后缀，刷完内核后安装）
-          ${{ github.event.inputs.ksu_type == 'mksu' && '- MKSU管理器：MKSU_Manager_*.apk（随 Release 附件提供，与本次内核签名匹配；升级时需先卸载旧管理器）' || '' }}
           - susfs支持：${{ github.event.inputs.susfs_enable }}
           - KPM支持 ：${{ github.event.inputs.kpm_enable }}
           - LZ4支持：${{ github.event.inputs.lz4_enable }}
@@ -1399,6 +1453,7 @@ jobs:
           - SukiSU Ultra管理器下载：[SukiSU-Ultra](https://github.com/SukiSU-Ultra/SukiSU-Ultra/releases)
           - KernelSU Next管理器下载：[KernelSU-Next](https://github.com/KernelSU-Next/KernelSU-Next/releases)
           - KSU原版管理器下载：[KernelSU](https://github.com/tiann/KernelSU/releases)
+          - midori01/KernelSU管理器下载：[KernelSU (midori)](https://github.com/midori01/KernelSU/releases)
           - FinaSU管理器下载：[FinaSU](https://github.com/LyraVoid/FinaSU/releases)
           
           ### ⏫️ 更新内容：
@@ -1416,12 +1471,9 @@ jobs:
           #### ※※※刷写内核有风险，为防止出现意外导致手机变砖，在刷入内核前请务必用[KernelFlasher](https://github.com/capntrips/KernelFlasher)等软件备份boot等关键启动分区!※※※
           EOF
 
-          RELEASE_FILES=(release_zips/AnyKernel3_*.zip release_zips/memcomp_manager_*.zip)
-          if [[ "${{ github.event.inputs.ksu_type }}" == "mksu" ]]; then
-            RELEASE_FILES+=(release_zips/MKSU_Manager_*.apk)
-          fi
           gh release create "${{ env.TAG_HEAD }}-${{ env.TIME }}" \
             --repo "${{ github.repository }}" \
             --title "${{ env.TAG_HEAD }}-${{ env.FULL_VERSION }}" \
             --notes-file release_notes.md \
-            "${RELEASE_FILES[@]}"
+            release_zips/AnyKernel3_*.zip \
+            release_zips/memcomp_manager_*.zip
