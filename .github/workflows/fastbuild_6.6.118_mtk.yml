@@ -1007,6 +1007,9 @@ jobs:
           echo "CONFIG_ZSMALLOC=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_HYBRID_ZSMALLOC=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_HYBRIDSWAP_ZRAM=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_HYBRIDSWAP=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_HYBRIDSWAP_SWAPD=y" >> ./common/arch/arm64/configs/gki_defconfig
+          echo "CONFIG_HYBRIDSWAP_CORE=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_CRYPTO_LZ4=y" >> ./common/arch/arm64/configs/gki_defconfig
           echo "CONFIG_CRYPTO_ZSTD=y" >> ./common/arch/arm64/configs/gki_defconfig
 
