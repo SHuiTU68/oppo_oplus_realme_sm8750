@@ -4078,7 +4078,7 @@ diff -ruN a/lib/lz4/lz4.c b/lib/lz4/lz4.c
 +         * or once a match is fully decoded (goto safe_match_copy). */
 +		{
 +			const BYTE *const fastOend =
-+				((dict == usingExtDict) &&
++				((dict != withPrefix64k) &&
 +				 (incompleteInput == complete_input) &&
 +				 ((size_t)(oend - lowPrefix) >
 +				  (64 KB) + FASTLOOP_SAFE_DISTANCE)) ?
@@ -4355,9 +4355,9 @@ diff -ruN a/lib/lz4/lz4.c b/lib/lz4/lz4.c
 +			size_t ll; /* literal length */
 +			BYTE *cpy;
 +			assert(ip < iend);
-+			/* Once 64 KB have been decoded from lowPrefix, the external dictionary is unreachable :
-+             * hand off the remainder of the block to the faster withPrefix64k decoder. */
-+			if ((dict == usingExtDict) &&
++			/* Once 64 KB have been decoded from lowPrefix, every valid offset lands within [lowPrefix, op)
++             * (and any external dictionary is unreachable) : hand off to the faster withPrefix64k decoder. */
++			if ((dict != withPrefix64k) &&
 +			    (incompleteInput == complete_input) &&
 +			    unlikely((size_t)(op - lowPrefix) >= (64 KB)) &&
 +			    ((oend - op) >= FASTLOOP_SAFE_DISTANCE)) {
@@ -8686,7 +8686,7 @@ diff -ruN a/lib/lz4/lz4defs.h b/lib/lz4/lz4defs.h
 diff -ruN a/lib/lz4/lz4hc.c b/lib/lz4/lz4hc.c
 --- a/lib/lz4/lz4hc.c	1970-01-01 08:00:00.000000000 +0800
 +++ b/lib/lz4/lz4hc.c	2026-12-26 12:20:36.979604348 +0800
-@@ -0,0 +1,2983 @@
+@@ -0,0 +1,2982 @@
 +/*
 +    LZ4 HC - High Compression Mode of LZ4
 +    Copyright (c) Yann Collet. All rights reserved.
@@ -9264,10 +9264,9 @@ diff -ruN a/lib/lz4/lz4hc.c b/lib/lz4/lz4hc.c
 +		if (LZ4_read32(matchPtr) == LZ4_read32(ip)) {
 +			int mlt;
 +			int back = 0;
-+			const BYTE *vLimit =
-+				ip + (lDictEndIndex - lDictMatchIndex);
-+			if (vLimit > iHighLimit)
-+				vLimit = iHighLimit;
++			const BYTE *const vLimit =
++				ip + MIN(lDictEndIndex - lDictMatchIndex,
++					 (size_t)(iHighLimit - ip));
 +			mlt = (int)LZ4_count(ip + MINMATCH, matchPtr + MINMATCH,
 +					     vLimit) +
 +			      MINMATCH;
@@ -10040,10 +10039,11 @@ diff -ruN a/lib/lz4/lz4hc.c b/lib/lz4/lz4hc.c
 +				if (likely(matchIndex <= prefixIdx - 4) &&
 +				    (LZ4_read32(matchPtr) == pattern)) {
 +					int back = 0;
-+					const BYTE *vLimit =
-+						ip + (prefixIdx - matchIndex);
-+					if (vLimit > iHighLimit)
-+						vLimit = iHighLimit;
++					const BYTE *const vLimit =
++						ip +
++						MIN((size_t)(prefixIdx -
++							     matchIndex),
++						    (size_t)(iHighLimit - ip));
 +					matchLength =
 +						(int)LZ4_count(ip + MINMATCH,
 +							       matchPtr +
@@ -10249,10 +10249,9 @@ diff -ruN a/lib/lz4/lz4hc.c b/lib/lz4/lz4hc.c
 +			if (LZ4_read32(matchPtr) == pattern) {
 +				int mlt;
 +				int back = 0;
-+				const BYTE *vLimit =
-+					ip + (dictEndOffset - dictMatchIndex);
-+				if (vLimit > iHighLimit)
-+					vLimit = iHighLimit;
++				const BYTE *const vLimit =
++					ip + MIN(dictEndOffset - dictMatchIndex,
++						 (size_t)(iHighLimit - ip));
 +				mlt = (int)LZ4_count(ip + MINMATCH,
 +						     matchPtr + MINMATCH,
 +						     vLimit) +
