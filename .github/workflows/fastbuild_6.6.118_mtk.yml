@@ -620,6 +620,14 @@ jobs:
             sed -i '/^CONFIG_ZRAM_DEF_COMP_/d' "$DEFCONFIG"
             echo "CONFIG_ZRAM_LZ4KDS=y" >> "$DEFCONFIG"
             echo "CONFIG_ZRAM_DEF_COMP_LZ4KDS=y" >> "$DEFCONFIG"
+            if [[ "${{ inputs.zsmalloc_enable }}" == "true" ]]; then
+              if ! grep -q 'config ZRAM_LZ4KDS_ZS_OBJ_API' drivers/block/zram/Kconfig; then
+                echo "::error::当前源码分支的 LZ4KDS 不支持新版 zsmalloc 读写 API（缺少 ZRAM_LZ4KDS_ZS_OBJ_API），请改用最新 oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra 分支"
+                exit 1
+              fi
+              echo "检测到 zsmalloc 实验补丁，为 LZ4KDS 启用新版 zsmalloc API 兼容…"
+              echo "CONFIG_ZRAM_LZ4KDS_ZS_OBJ_API=y" >> "$DEFCONFIG"
+            fi
           fi
           if [[ "${{ inputs.zms_enable }}" == "true" ]]; then
             if ! grep -q 'Zephyr Memory Storage' drivers/misc/zms/Kconfig; then
@@ -1118,6 +1126,11 @@ jobs:
             fi
             if ! grep -q '^CONFIG_ZRAM_DEF_COMP="lz4kds"' out/.config; then
               echo "错误：默认 zram 压缩算法未切换为 lz4kds"; exit 1
+            fi
+            if [[ "${{ inputs.zsmalloc_enable }}" == "true" ]]; then
+              if ! grep -q '^CONFIG_ZRAM_LZ4KDS_ZS_OBJ_API=y' out/.config; then
+                echo "错误：CONFIG_ZRAM_LZ4KDS_ZS_OBJ_API 未生效"; exit 1
+              fi
             fi
           fi &&
           if [[ "${{ inputs.zms_enable }}" == "true" ]]; then
