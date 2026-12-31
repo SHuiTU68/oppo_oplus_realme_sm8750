@@ -89,6 +89,16 @@ on:
         required: true
         type: boolean
         default: 'false'
+      lz4kds_enable:
+        description: '是否启用 LZ4KDS（LZ4KD + SDDC 跨页去重/差分 zram 后端，并设为默认压缩算法；与 lz4kd 补丁二选一，需源码分支已包含 LZ4KDS）'
+        required: true
+        type: boolean
+        default: 'false'
+      zms_enable:
+        description: '是否启用 ZMS（Zephyr Memory Storage 键值存储核心，需源码分支已包含 drivers/misc/zms）'
+        required: true
+        type: boolean
+        default: 'false'
       bbr_enable:
         description: "是否启用bbr算法(优化上行数据,对手机日用无太大意义甚至可能负优化;false关闭,true仅加入算法,default启用算法并设为默认)"
         required: true
@@ -590,7 +600,36 @@ jobs:
           cp -r ../SukiSU_patch/other/zram/lz4k/crypto/* ./crypto
           cp ../SukiSU_patch/other/zram/zram_patch/${{ env.KERNEL_VERSION }}/lz4kd.patch ./
           patch -p1 -F 3 < lz4kd.patch || true
-          
+
+      - name: 启用 LZ4KDS / ZMS（可选）
+        if: inputs.lz4kds_enable || inputs.zms_enable
+        run: |
+          cd kernel_workspace/common
+          DEFCONFIG=arch/arm64/configs/gki_defconfig
+          if [[ "${{ inputs.lz4kds_enable }}" == "true" && "${{ inputs.lz4kd_enable }}" == "true" ]]; then
+            echo "::error::lz4kds_enable 与 lz4kd_enable 不能同时开启，请二选一"
+            exit 1
+          fi
+          if [[ "${{ inputs.lz4kds_enable }}" == "true" ]]; then
+            if ! grep -q 'config ZRAM_LZ4KDS' drivers/block/zram/Kconfig; then
+              echo "::error::当前源码分支不包含 LZ4KDS（drivers/block/zram 无 ZRAM_LZ4KDS），请使用含 LZ4KDS 的源码分支"
+              exit 1
+            fi
+            echo "正在启用 LZ4KDS（zram SDDC 去重/差分后端并设为默认压缩算法）…"
+            # 默认压缩算法为 choice，先清掉原默认项再选 LZ4KDS
+            sed -i '/^CONFIG_ZRAM_DEF_COMP_/d' "$DEFCONFIG"
+            echo "CONFIG_ZRAM_LZ4KDS=y" >> "$DEFCONFIG"
+            echo "CONFIG_ZRAM_DEF_COMP_LZ4KDS=y" >> "$DEFCONFIG"
+          fi
+          if [[ "${{ inputs.zms_enable }}" == "true" ]]; then
+            if ! grep -q 'Zephyr Memory Storage' drivers/misc/zms/Kconfig; then
+              echo "::error::当前源码分支不包含 Zephyr ZMS（drivers/misc/zms），请使用含 ZMS 的源码分支"
+              exit 1
+            fi
+            echo "正在启用 ZMS（Zephyr Memory Storage 核心）…"
+            echo "CONFIG_ZMS=y" >> "$DEFCONFIG"
+          fi
+
       - name: 添加SUSFS 配置项
         if: inputs.susfs_enable && inputs.ksu_type != 'none'
         run: |
@@ -1073,6 +1112,19 @@ jobs:
               echo "错误：CONFIG_NOMOUNT 未生效"; exit 1
             fi
           fi &&
+          if [[ "${{ inputs.lz4kds_enable }}" == "true" ]]; then
+            if ! grep -q '^CONFIG_ZRAM_LZ4KDS=y' out/.config; then
+              echo "错误：CONFIG_ZRAM_LZ4KDS 未生效"; exit 1
+            fi
+            if ! grep -q '^CONFIG_ZRAM_DEF_COMP="lz4kds"' out/.config; then
+              echo "错误：默认 zram 压缩算法未切换为 lz4kds"; exit 1
+            fi
+          fi &&
+          if [[ "${{ inputs.zms_enable }}" == "true" ]]; then
+            if ! grep -q '^CONFIG_ZMS=y' out/.config; then
+              echo "错误：CONFIG_ZMS 未生效"; exit 1
+            fi
+          fi &&
           make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="$(pwd)/cc-wrapper" LD="$(pwd)/ld-wrapper" HOSTLD=ld.lld O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error $EXTRA_KCFLAGS Image
           
           # 编译后时间劫持二次校验
@@ -1167,6 +1219,8 @@ jobs:
           echo "KPM: ${{ github.event.inputs.kpm_enable }}" >> ./ak3.log
           echo "LZ4: ${{ github.event.inputs.lz4_enable }}" >> ./ak3.log
           echo "LZ4KD: ${{ github.event.inputs.lz4kd_enable }}" >> ./ak3.log
+          echo "LZ4KDS: ${{ github.event.inputs.lz4kds_enable }}" >> ./ak3.log
+          echo "ZMS: ${{ github.event.inputs.zms_enable }}" >> ./ak3.log
           echo "IPset: ${{ github.event.inputs.better_net }}" >> ./ak3.log
           echo "BBR&Brutal: ${{ github.event.inputs.bbr_enable }}" >> ./ak3.log
           echo "Droidspaces: ${{ github.event.inputs.droidspaces_enable }}" >> ./ak3.log
@@ -1389,6 +1443,8 @@ jobs:
           - KPM支持 ：${{ github.event.inputs.kpm_enable }}
           - LZ4支持：${{ github.event.inputs.lz4_enable }}
           - LZ4KD支持：${{ github.event.inputs.lz4kd_enable }}
+          - LZ4KDS支持（SDDC 去重/差分）：${{ github.event.inputs.lz4kds_enable }}
+          - ZMS支持（Zephyr Memory Storage）：${{ github.event.inputs.zms_enable }}
           - 网络功能增强：${{ github.event.inputs.better_net }}
           - BBR/Brutal 等拥塞控制算法支持：${{ github.event.inputs.bbr_enable }}
           - Droidspaces 容器支持：${{ github.event.inputs.droidspaces_enable }}
