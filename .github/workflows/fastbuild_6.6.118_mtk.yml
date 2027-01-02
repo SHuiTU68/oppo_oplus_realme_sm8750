@@ -630,22 +630,33 @@ jobs:
             exit 1
           fi
           if [[ "${{ inputs.lz4kds_enable }}" == "true" ]]; then
-            if ! grep -q 'config ZRAM_LZ4KDS' drivers/block/zram/Kconfig; then
-              echo "::error::当前源码分支不包含 LZ4KDS（drivers/block/zram 无 ZRAM_LZ4KDS），请使用含 LZ4KDS 的源码分支"
-              exit 1
-            fi
-            echo "正在启用 LZ4KDS（zram SDDC 去重/差分后端并设为默认压缩算法）…"
-            # 默认压缩算法为 choice，先清掉原默认项再选 LZ4KDS
-            sed -i '/^CONFIG_ZRAM_DEF_COMP_/d' "$DEFCONFIG"
-            echo "CONFIG_ZRAM_LZ4KDS=y" >> "$DEFCONFIG"
-            echo "CONFIG_ZRAM_DEF_COMP_LZ4KDS=y" >> "$DEFCONFIG"
-            if [[ "${{ inputs.zsmalloc_enable }}" == "true" ]]; then
-              if ! grep -q 'config ZRAM_LZ4KDS_ZS_OBJ_API' drivers/block/zram/Kconfig; then
-                echo "::error::当前源码分支的 LZ4KDS 不支持新版 zsmalloc 读写 API（缺少 ZRAM_LZ4KDS_ZS_OBJ_API），请改用最新 oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra 分支"
+            if grep -q '^CONFIG_CRYSTAL_HYBRIDSWAP=y' "$DEFCONFIG" && [ -d drivers/crystalfrostwork/crystal_hybridswap ]; then
+              echo "检测到 Crystal HybridSwap 分支，LZ4KDS 由 Crystal SDDC 提供（不使用 zram 的 CONFIG_ZRAM_LZ4KDS）…"
+              grep -q '^CONFIG_CRYSTAL_HYBRIDSWAP=y' "$DEFCONFIG" || echo "CONFIG_CRYSTAL_HYBRIDSWAP=y" >> "$DEFCONFIG"
+              grep -q '^CONFIG_CRYSTAL_HYBRIDSWAP_SDDC=y' "$DEFCONFIG" || echo "CONFIG_CRYSTAL_HYBRIDSWAP_SDDC=y" >> "$DEFCONFIG"
+              grep -q '^CONFIG_CRYSTAL_HYBRIDSWAP_SDDC_LZ4KD=y' "$DEFCONFIG" || echo "CONFIG_CRYSTAL_HYBRIDSWAP_SDDC_LZ4KD=y" >> "$DEFCONFIG"
+              if ! grep -q '^CONFIG_CRYSTAL_HYBRIDSWAP_ZRAM_DEF_COMP="lz4kds"' "$DEFCONFIG"; then
+                sed -i '/^CONFIG_CRYSTAL_HYBRIDSWAP_ZRAM_DEF_COMP=/d' "$DEFCONFIG"
+                echo 'CONFIG_CRYSTAL_HYBRIDSWAP_ZRAM_DEF_COMP="lz4kds"' >> "$DEFCONFIG"
+              fi
+            else
+              if ! grep -q 'config ZRAM_LZ4KDS' drivers/block/zram/Kconfig; then
+                echo "::error::当前源码分支不包含 LZ4KDS（drivers/block/zram 无 ZRAM_LZ4KDS），请使用含 LZ4KDS 的源码分支"
                 exit 1
               fi
-              echo "检测到 zsmalloc 实验补丁，为 LZ4KDS 启用新版 zsmalloc API 兼容…"
-              echo "CONFIG_ZRAM_LZ4KDS_ZS_OBJ_API=y" >> "$DEFCONFIG"
+              echo "正在启用 LZ4KDS（zram SDDC 去重/差分后端并设为默认压缩算法）…"
+              # 默认压缩算法为 choice，先清掉原默认项再选 LZ4KDS
+              sed -i '/^CONFIG_ZRAM_DEF_COMP_/d' "$DEFCONFIG"
+              echo "CONFIG_ZRAM_LZ4KDS=y" >> "$DEFCONFIG"
+              echo "CONFIG_ZRAM_DEF_COMP_LZ4KDS=y" >> "$DEFCONFIG"
+              if [[ "${{ inputs.zsmalloc_enable }}" == "true" ]]; then
+                if ! grep -q 'config ZRAM_LZ4KDS_ZS_OBJ_API' drivers/block/zram/Kconfig; then
+                  echo "::error::当前源码分支的 LZ4KDS 不支持新版 zsmalloc 读写 API（缺少 ZRAM_LZ4KDS_ZS_OBJ_API），请改用最新 oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra 分支"
+                  exit 1
+                fi
+                echo "检测到 zsmalloc 实验补丁，为 LZ4KDS 启用新版 zsmalloc API 兼容…"
+                echo "CONFIG_ZRAM_LZ4KDS_ZS_OBJ_API=y" >> "$DEFCONFIG"
+              fi
             fi
           fi
           if [[ "${{ inputs.zms_enable }}" == "true" ]]; then
@@ -936,6 +947,10 @@ jobs:
         if: inputs.zsmalloc_enable
         run: |
           cd kernel_workspace/common
+          if grep -q '^CONFIG_CRYSTAL_HYBRIDSWAP=y' arch/arm64/configs/gki_defconfig && [ -d drivers/crystalfrostwork/crystal_hybridswap ]; then
+            echo "检测到 Crystal HybridSwap 分支：该分支仍使用 zs_map_object/zs_unmap_object（实验补丁已移除），跳过 zsmalloc 实验补丁…"
+            exit 0
+          fi
           ZSMALLOC_PATCH="$GITHUB_WORKSPACE/patches/zsmalloc-6.6.156.patch"
           if [[ "${{ inputs.kernel_source }}" == "oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra" ]]; then
             ZSMALLOC_PATCH="$GITHUB_WORKSPACE/patches/zsmalloc-6.6.118.patch"
@@ -1167,15 +1182,24 @@ jobs:
             fi
           fi &&
           if [[ "${{ inputs.lz4kds_enable }}" == "true" ]]; then
-            if ! grep -q '^CONFIG_ZRAM_LZ4KDS=y' out/.config; then
-              echo "错误：CONFIG_ZRAM_LZ4KDS 未生效"; exit 1
-            fi
-            if ! grep -q '^CONFIG_ZRAM_DEF_COMP="lz4kds"' out/.config; then
-              echo "错误：默认 zram 压缩算法未切换为 lz4kds"; exit 1
-            fi
-            if [[ "${{ inputs.zsmalloc_enable }}" == "true" ]]; then
-              if ! grep -q '^CONFIG_ZRAM_LZ4KDS_ZS_OBJ_API=y' out/.config; then
-                echo "错误：CONFIG_ZRAM_LZ4KDS_ZS_OBJ_API 未生效"; exit 1
+            if grep -q '^CONFIG_CRYSTAL_HYBRIDSWAP=y' out/.config; then
+              if ! grep -q '^CONFIG_CRYSTAL_HYBRIDSWAP_SDDC_LZ4KD=y' out/.config; then
+                echo "错误：CONFIG_CRYSTAL_HYBRIDSWAP_SDDC_LZ4KD 未生效"; exit 1
+              fi
+              if ! grep -q '^CONFIG_CRYSTAL_HYBRIDSWAP_ZRAM_DEF_COMP="lz4kds"' out/.config; then
+                echo "错误：Crystal 默认压缩算法未切换为 lz4kds"; exit 1
+              fi
+            else
+              if ! grep -q '^CONFIG_ZRAM_LZ4KDS=y' out/.config; then
+                echo "错误：CONFIG_ZRAM_LZ4KDS 未生效"; exit 1
+              fi
+              if ! grep -q '^CONFIG_ZRAM_DEF_COMP="lz4kds"' out/.config; then
+                echo "错误：默认 zram 压缩算法未切换为 lz4kds"; exit 1
+              fi
+              if [[ "${{ inputs.zsmalloc_enable }}" == "true" ]]; then
+                if ! grep -q '^CONFIG_ZRAM_LZ4KDS_ZS_OBJ_API=y' out/.config; then
+                  echo "错误：CONFIG_ZRAM_LZ4KDS_ZS_OBJ_API 未生效"; exit 1
+                fi
               fi
             fi
           fi &&
