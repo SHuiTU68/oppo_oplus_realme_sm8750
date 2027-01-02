@@ -28,7 +28,7 @@
 - [x] 引入O2编译优化，改善内核运行性能
 - [x] ~~可选manual/kprobes/syscall钩子模式(kprobes钩子模式下支持切换至sus su模式)~~ 由于最新版KSU已更新inline hook，故旧版manual/syscall钩子已作废
 - [x] lz4 1.12.0 & zstd 1.6.0(dev) 算法更新&优化补丁(来自[@ferstar](https://github.com/ferstar), 移植by [@Xiaomichael](https://github.com/Xiaomichael), 6.6版本补丁重制by [@cctv18](https://github.com/cctv18))
-- [x] 可选启用 LZ4KDS（LZ4KD + SDDC 跨页去重/差分 zram 后端，并设为默认压缩算法）与 ZMS（Zephyr Memory Storage 键值存储核心）：见 `fastbuild_6.6.118_mtk` 工作流新增的 `lz4kds_enable` / `zms_enable` 选项（需源码分支已包含对应代码）
+- [x] 可选启用 LZ4KDS（LZ4KD + SDDC 跨页去重/差分 zram 后端，并设为默认压缩算法）与 ZMS（Zephyr Memory Storage 键值存储核心）：见 `fastbuild_6.6.118_mtk` 工作流新增的 `lz4kds_enable` / `zms_enable` 选项（需源码分支已包含对应代码）；勾选 `zms_selftest_enable` 可让内核开机自测 ZMS 并输出 `ZMS selftest: PASS`
 - [x] 可选加入 BBR/Brutal 及一系列 tcp 拥塞控制算法
 - [x] [ADIOS IO调度器](https://github.com/firelzrd/adios)移植（4.0.0-rc1，替换内核内置的 3.1.6）
 - [x] 加入一些网络连接性能优化配置选项（用于为ipset及需要iptables等高级网络功能内核支持的程序提供支持）

@@ -99,6 +99,11 @@ on:
         required: true
         type: boolean
         default: 'false'
+      zms_selftest_enable:
+        description: '是否开启 ZMS 启动自测（需同时开启 zms_enable；自动启用 RAM 后端与 CONFIG_ZMS_SELFTEST，开机后 dmesg 会打印 ZMS selftest: PASS/FAIL；仅测试版内核使用）'
+        required: true
+        type: boolean
+        default: 'false'
       bbr_enable:
         description: "是否启用bbr算法(优化上行数据,对手机日用无太大意义甚至可能负优化;false关闭,true仅加入算法,default启用算法并设为默认)"
         required: true
@@ -602,12 +607,16 @@ jobs:
           patch -p1 -F 3 < lz4kd.patch || true
 
       - name: 启用 LZ4KDS / ZMS（可选）
-        if: inputs.lz4kds_enable || inputs.zms_enable
+        if: inputs.lz4kds_enable || inputs.zms_enable || inputs.zms_selftest_enable
         run: |
           cd kernel_workspace/common
           DEFCONFIG=arch/arm64/configs/gki_defconfig
           if [[ "${{ inputs.lz4kds_enable }}" == "true" && "${{ inputs.lz4kd_enable }}" == "true" ]]; then
             echo "::error::lz4kds_enable 与 lz4kd_enable 不能同时开启，请二选一"
+            exit 1
+          fi
+          if [[ "${{ inputs.zms_selftest_enable }}" == "true" && "${{ inputs.zms_enable }}" != "true" ]]; then
+            echo "::error::zms_selftest_enable 需要同时开启 zms_enable"
             exit 1
           fi
           if [[ "${{ inputs.lz4kds_enable }}" == "true" ]]; then
@@ -636,6 +645,15 @@ jobs:
             fi
             echo "正在启用 ZMS（Zephyr Memory Storage 核心）…"
             echo "CONFIG_ZMS=y" >> "$DEFCONFIG"
+            if [[ "${{ inputs.zms_selftest_enable }}" == "true" ]]; then
+              if ! grep -q 'config ZMS_SELFTEST' drivers/misc/zms/Kconfig; then
+                echo "::error::当前源码分支不包含 ZMS 启动自测（缺少 ZMS_SELFTEST），请使用最新 oneplus/mt6991_b_16.0.0_oneplus_ace5_ultra 分支"
+                exit 1
+              fi
+              echo "正在启用 ZMS 启动自测（RAM 后端，开机后 dmesg 打印 ZMS selftest: PASS）…"
+              echo "CONFIG_ZMS_RAM=y" >> "$DEFCONFIG"
+              echo "CONFIG_ZMS_SELFTEST=y" >> "$DEFCONFIG"
+            fi
           fi
 
       - name: 添加SUSFS 配置项
@@ -1137,6 +1155,14 @@ jobs:
             if ! grep -q '^CONFIG_ZMS=y' out/.config; then
               echo "错误：CONFIG_ZMS 未生效"; exit 1
             fi
+            if [[ "${{ inputs.zms_selftest_enable }}" == "true" ]]; then
+              if ! grep -q '^CONFIG_ZMS_SELFTEST=y' out/.config; then
+                echo "错误：CONFIG_ZMS_SELFTEST 未生效"; exit 1
+              fi
+              if ! grep -q '^CONFIG_ZMS_RAM=y' out/.config; then
+                echo "错误：CONFIG_ZMS_RAM 未生效"; exit 1
+              fi
+            fi
           fi &&
           make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="$(pwd)/cc-wrapper" LD="$(pwd)/ld-wrapper" HOSTLD=ld.lld O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error $EXTRA_KCFLAGS Image
           
@@ -1234,6 +1260,7 @@ jobs:
           echo "LZ4KD: ${{ github.event.inputs.lz4kd_enable }}" >> ./ak3.log
           echo "LZ4KDS: ${{ github.event.inputs.lz4kds_enable }}" >> ./ak3.log
           echo "ZMS: ${{ github.event.inputs.zms_enable }}" >> ./ak3.log
+          echo "ZMS selftest: ${{ github.event.inputs.zms_selftest_enable }}" >> ./ak3.log
           echo "IPset: ${{ github.event.inputs.better_net }}" >> ./ak3.log
           echo "BBR&Brutal: ${{ github.event.inputs.bbr_enable }}" >> ./ak3.log
           echo "Droidspaces: ${{ github.event.inputs.droidspaces_enable }}" >> ./ak3.log
@@ -1458,6 +1485,7 @@ jobs:
           - LZ4KD支持：${{ github.event.inputs.lz4kd_enable }}
           - LZ4KDS支持（SDDC 去重/差分）：${{ github.event.inputs.lz4kds_enable }}
           - ZMS支持（Zephyr Memory Storage）：${{ github.event.inputs.zms_enable }}
+          - ZMS启动自测：${{ github.event.inputs.zms_selftest_enable }}
           - 网络功能增强：${{ github.event.inputs.better_net }}
           - BBR/Brutal 等拥塞控制算法支持：${{ github.event.inputs.bbr_enable }}
           - Droidspaces 容器支持：${{ github.event.inputs.droidspaces_enable }}
