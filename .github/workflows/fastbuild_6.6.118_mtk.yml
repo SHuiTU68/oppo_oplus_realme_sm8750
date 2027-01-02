@@ -104,6 +104,11 @@ on:
         required: true
         type: boolean
         default: 'false'
+      afdo_enable:
+        description: '是否启用 AutoFDO 采样型 PGO（CONFIG_AUTOFDO_CLANG=y，使用树内 Google GKI 6.6.144 profile 做反馈优化；需 Clang>=17，构建耗时明显增加，属实验性优化）'
+        required: true
+        type: boolean
+        default: 'false'
       bbr_enable:
         description: "是否启用bbr算法(优化上行数据,对手机日用无太大意义甚至可能负优化;false关闭,true仅加入算法,default启用算法并设为默认)"
         required: true
@@ -245,6 +250,11 @@ jobs:
           fi
           if [[ "${{ inputs.nomount_enable }}" == "true" ]]; then
             echo "CCACHE_REAL_KEY=$CCACHE_REAL_KEY-nomount" >> $GITHUB_ENV
+          fi
+          # AutoFDO 的 sample profile 只影响后端代码生成，ccache 无法感知其变化，
+          # 用独立 key 隔离，避免与未开启 AutoFDO 的缓存互相污染
+          if [[ "${{ inputs.afdo_enable }}" == "true" ]]; then
+            echo "CCACHE_REAL_KEY=$CCACHE_REAL_KEY-afdo" >> $GITHUB_ENV
           fi
 
       - name: 载入当前版本内核的 ccache缓存
@@ -655,6 +665,18 @@ jobs:
               echo "CONFIG_ZMS_SELFTEST=y" >> "$DEFCONFIG"
             fi
           fi
+
+      - name: 启用 AutoFDO（可选）
+        if: inputs.afdo_enable
+        run: |
+          cd kernel_workspace/common
+          DEFCONFIG=arch/arm64/configs/gki_defconfig
+          if [[ ! -f android/gki/aarch64/afdo/kernel.afdo ]]; then
+            echo "::error::当前源码分支不包含树内 AutoFDO profile（android/gki/aarch64/afdo/kernel.afdo），请使用含 AutoFDO 6.6.144 profile 的源码分支"
+            exit 1
+          fi
+          echo "正在启用 AutoFDO（CONFIG_AUTOFDO_CLANG=y，使用树内 GKI 6.6.144 profile）…"
+          echo "CONFIG_AUTOFDO_CLANG=y" >> "$DEFCONFIG"
 
       - name: 添加SUSFS 配置项
         if: inputs.susfs_enable && inputs.ksu_type != 'none'
@@ -1119,6 +1141,12 @@ jobs:
           if [[ "${{ inputs.ksu_type }}" == "mksu" && "${{ inputs.susfs_enable }}" == "true" ]]; then
             EXTRA_KCFLAGS="KCFLAGS+=-DKSU_NO_PREINIT"
           fi
+          # AutoFDO：树内 Makefile.autofdo 已默认使用 android/gki 的 6.6.144 profile，
+          # 此处再显式传一次路径，兼容未包含该默认值的历史分支
+          EXTRA_MAKE_ARGS=""
+          if [[ "${{ inputs.afdo_enable }}" == "true" ]]; then
+            EXTRA_MAKE_ARGS="CLANG_AUTOFDO_PROFILE=$(pwd)/android/gki/aarch64/afdo/kernel.afdo"
+          fi
           make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="ccache clang" LD="ld.lld" HOSTLD=ld.lld O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error gki_defconfig &&
           if [[ "${{ inputs.sched_ext_enable }}" == "true" ]]; then
             if ! grep -q '^CONFIG_SCHED_CLASS_EXT=y' out/.config; then
@@ -1164,7 +1192,15 @@ jobs:
               fi
             fi
           fi &&
-          make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="$(pwd)/cc-wrapper" LD="$(pwd)/ld-wrapper" HOSTLD=ld.lld O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error $EXTRA_KCFLAGS Image
+          if [[ "${{ inputs.afdo_enable }}" == "true" ]]; then
+            if ! grep -q '^CONFIG_AUTOFDO_CLANG=y' out/.config; then
+              echo "错误：CONFIG_AUTOFDO_CLANG 未生效（需 Clang>=17）"; exit 1
+            fi
+            if [[ ! -f android/gki/aarch64/afdo/kernel.afdo ]]; then
+              echo "错误：树内 AutoFDO profile 缺失"; exit 1
+            fi
+          fi &&
+          make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CC="$(pwd)/cc-wrapper" LD="$(pwd)/ld-wrapper" HOSTLD=ld.lld O=out KCFLAGS+=-O2 KCFLAGS+=-Wno-error $EXTRA_KCFLAGS $EXTRA_MAKE_ARGS Image
           
           # 编译后时间劫持二次校验
           echo "--- 编译后环境时间: $(LD_PRELOAD=$PRELOAD_LIBS date) ---"
